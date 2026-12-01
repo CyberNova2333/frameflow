@@ -109,6 +109,11 @@
 | `A-03`；IBM Plex Sans（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-*.woff2`；来源：IBM Plex Sans | IBM Corp.（见同目录 `IBM-Plex-Sans-LICENSE.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/IBM-Plex-Sans-LICENSE.txt`） | 否（非项目标识）；仅随 `docs-site` 构建静态分发；可自由替换 | 按 SIL OFL 1.1 随文档站浏览分发；未修改字形 |
 | `A-04`；JetBrains Mono（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/jetbrains-mono-latin-500-normal.woff2`；来源：JetBrains Mono | The JetBrains Mono Project Authors（见同目录 `LICENSE-jetbrains-mono.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt`） | 否（非项目标识）；仅随 `docs-site` 构建静态分发；可自由替换 | 按 SIL OFL 1.1 随文档站代码块渲染使用；未修改字形 |
 
+### 在线体验站 / Online playground
+
+- 中央文档与在线体验独立发布。playground/ 中的原创界面、程序化绘制样例和构建工具适用本项目既有软件许可及附加条款。
+- 四份模型通过 playground/models.lock.json 锁定已公开 Release 归档的大小与 SHA-256，发布时保留归档对应的原始许可、附加条款、资产清单及 DATA_PROVENANCE.json。不重新授权模型或训练媒体，不分发原始训练媒体，不提交权重和构建产物。
+
 ### 文档独立许可记录 / Documentation licensing record
 
 - **材料与边界 / Materials and scope**：`docs-site/` 中实际纳入官方文档站的原创文档表达（含由 `docs/`、`repo-docs/` 等来源引入的原创正文，以及其编译后的等同表达）；仅限权利人明确授权的内容，不按目录整体改授。软件代码及代码示例、构建脚本、配置、主题组件、第三方材料、字体及项目标识等继续依各自适用许可。

@@ -48,3 +48,9 @@ Update the walkthrough for input/output or boundary changes and the code map for
 - 仅对具有明确授权的原创文档内容适用 CC BY-SA 4.0 独立授权；具体范围见 `ASSETS_LICENSES.md` 与 `CONTRIBUTING.md`。不修改现有 AGPLv3 附加条款。
 - 修复文档必须回到本项目；不得手工修改中央生成页面或未经授权跨仓提交。发布与域名切换遵循本项目现有分支和部署门禁。
 - 记录来源提交、构建及许可校验结果；未获公开批准的内容不得进入公开产物。文档构建不能代替业务验收。
+
+## 在线体验站
+
+- 入口使用 frameflow.cbnv.me，文档仍在 docs.cbnv.me/frameflow/。独立手动 playground-pages.yml 构建公开体验站，固定模型 Release 归档的大小和 SHA-256，禁止提交权重、原始训练媒体或未审查模型；不修改文档 CI。
+- 在线体验仅做浏览器内单次图像推理；用户图片不上传。保持 WebGPU / WebGL2 原生后端，无应用层 CPU/WASM 推理后备。结果回读仅用于单次输出与保存，不是实时热路径或性能基准。
+- 本地测试：python3 -m unittest discover -s tests -p test_playground_package.py -v；构建后 node tests/check_playground_models.mjs <site>。实际 GPU 推理、浏览器与线上部署另行验证。

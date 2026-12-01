@@ -4,7 +4,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-blue.svg" alt="License: AGPL-3.0" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg" alt="Python 3.11+" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Runtime-WebGPU%20%2F%20WebGL2-0ea5e9.svg" alt="Runtime: WebGPU / WebGL2" /></a>
-  <a href="https://frameflow.cbnv.me/en/"><img src="https://img.shields.io/badge/Docs-frameflow.cbnv.me-0ea5e9.svg" alt="Docs" /></a>
+  <a href="https://docs.cbnv.me/frameflow/en/"><img src="https://img.shields.io/badge/Docs-docs.cbnv.me-0ea5e9.svg" alt="Docs" /></a>
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://frameflow.cbnv.me/en/docs/">Online Docs</a> · <a href="docs-site/en/api-reference/index.md">API &amp; Format Reference</a> · <a href="repo-docs/README.md">Source Guide (ZH)</a> · <a href="https://github.com/CyberNova2333/frameflow/releases">Pre-trained Releases</a>
+  <a href="https://docs.cbnv.me/frameflow/en/">Online Docs</a> · <a href="docs-site/en/api-reference/index.md">API &amp; Format Reference</a> · <a href="repo-docs/README.md">Source Guide (ZH)</a> · <a href="https://github.com/CyberNova2333/frameflow/releases">Pre-trained Releases</a>
 </p>
 
 **FrameFlow** is a cross-browser neural video enhancement workflow suite built for web browsers and web emulators such as PVSSPW and PPSSPW. It encompasses two model families — **GameFI** (optical-flow frame interpolation) and **GameSR** (real-time 2× super-resolution) — running via a **compact unified graph format (`graph.json` + `model.json` + `model.bin`)** on a **zero-dependency, zero-WASM WebGPU / WebGL2 dual-backend ES module runtime**.
@@ -99,7 +99,7 @@ make verify-runtime # Verify WebGPU & WebGL2 numerical parity on local GPU
 
 ## License & Additional Terms
 
-**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the planned [central documentation site](https://docs.cbnv.me/frameflow/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
+**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the [central documentation site](https://docs.cbnv.me/frameflow/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
 
 - First-party source code and self-trained model weights are licensed under [GNU AGPLv3](LICENSE) (`AGPL-3.0-only`).
 - **Additional Terms & Asset Rules**: Subject to [`LICENSE-ADDITIONAL_TERMS-zh-CN.md`](LICENSE-ADDITIONAL_TERMS-zh-CN.md) (v1.6.7-r4, authoritative Chinese text; English reference translation in [`LICENSE-ADDITIONAL_TERMS-en.md`](LICENSE-ADDITIONAL_TERMS-en.md)) under GNU AGPLv3 Section 7. See [`IMPLEMENTATION-GUIDE.zh-en.md`](IMPLEMENTATION-GUIDE.zh-en.md) for engineering guidance and [`ASSETS_LICENSES.md`](ASSETS_LICENSES.md) for contributor, AI tool, third-party dependency, open-licensed media dataset, and identifier disclosures.

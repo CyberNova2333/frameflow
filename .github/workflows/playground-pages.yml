@@ -1,0 +1,57 @@
+name: 发布 FrameFlow 在线体验
+on:
+  workflow_dispatch:
+    inputs:
+      skip_deploy:
+        description: 仅构建和检查
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: frameflow-playground-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: 检查归档和现有运行时契约
+        run: |
+          python3 -m unittest discover -s tests -p test_playground_package.py -v
+          node --check playground/app.js
+      - name: 构建正式模型体验站
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/build_playground.py --cache "$RUNNER_TEMP/models" --out "$RUNNER_TEMP/site"
+      - name: 校验将要部署的实际模型与图计划
+        run: node tests/check_playground_models.mjs "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        if: ${{ !inputs.skip_deploy }}
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    if: github.ref == 'refs/heads/main' && !inputs.skip_deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+        id: deployment

@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "id": "gamefi-lite",
+      "task": "interp",
+      "label": "GameFI-Lite",
+      "tag": "weights-v0.1.0",
+      "archive": "gamefi-lite-weights-v0.1.0.tar.gz",
+      "size": 500870,
+      "sha256": "fa40f58ee5c205a4e19c8f11c5b4a4a3205d3a048d66a2b3dff85103c86cca86"
+    },
+    {
+      "id": "gamefi-std",
+      "task": "interp",
+      "label": "GameFI-Std",
+      "tag": "weights-v0.1.0",
+      "archive": "gamefi-std-weights-v0.1.0.tar.gz",
+      "size": 1528474,
+      "sha256": "cb1cee8c96b9136274465e29bdf7bc3fd1448c7fb8a711d87491a3b2f4462525"
+    },
+    {
+      "id": "gamesr-sr_lite",
+      "task": "sr",
+      "label": "GameSR-Lite",
+      "tag": "sr-weights-v0.1.0",
+      "archive": "gamesr-sr_lite-sr-weights-v0.1.0.tar.gz",
+      "size": 90266,
+      "sha256": "b428643f4806dc441f397dfdb9b68b436092b0b10ff04c05ccbf9f27cd276971"
+    },
+    {
+      "id": "gamesr-sr_std",
+      "task": "sr",
+      "label": "GameSR-Std",
+      "tag": "sr-weights-v0.1.0",
+      "archive": "gamesr-sr_std-sr-weights-v0.1.0.tar.gz",
+      "size": 100234,
+      "sha256": "7347550e43753a26270d7864b9751a81d95bc2fb05fde35d27cc02ebea934f90"
+    }
+  ]
+}

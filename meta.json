@@ -13,7 +13,7 @@
   "featured": false,
   "repository": "https://github.com/CyberNova2333/frameflow",
   "homepage": "https://frameflow.cbnv.me",
-  "docsUrl": "https://frameflow.cbnv.me/docs/",
+  "docsUrl": "https://docs.cbnv.me/frameflow/",
   "license": "AGPL-3.0-only",
   "primaryLanguage": "Python",
   "techStack": [

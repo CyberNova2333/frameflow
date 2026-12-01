@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="FrameFlow — 在浏览器本地运行 GameFI 插帧和 GameSR 超分模型。">
+  <title>FrameFlow · Playground</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><div class="nav"><a class="brand" href="/"><svg viewBox="0 0 36 36" width="32" height="32" aria-hidden="true"><path d="M4 8h19v8H4zM13 20h19v8H13z" fill="currentColor"/><path d="M24 8l8 4-8 4M4 20l8 4-8 4" fill="none" stroke="currentColor" stroke-width="2"/></svg>FrameFlow <span>Playground</span></a><nav><a id="docs-link" href="https://docs.cbnv.me/frameflow/" data-i18n="docs">项目文档</a><a href="https://github.com/CyberNova2333/frameflow">GitHub</a><button id="lang" type="button" aria-label="Switch language">EN</button></nav></div></header>
+  <main>
+    <div class="intro"><div><h1 data-i18n="title">在浏览器中体验 AI 图像推理</h1><p data-i18n="intro">使用正式发布的 GameFI / GameSR 权重。选择 GPU 后端，比较真实输出。输入图片只在当前浏览器处理。</p></div><div class="local-mark" data-i18n="local">本地推理 · 不上传图片</div></div>
+    <section class="workspace" aria-label="FrameFlow">
+      <aside class="settings">
+        <h2 data-i18n="settings">推理设置</h2>
+        <label for="task" data-i18n="task">任务</label>
+        <select id="task"><option value="interp" data-i18n="interp">GameFI · 中间帧</option><option value="sr" data-i18n="sr">GameSR · 2× 超分</option></select>
+        <label for="preset" data-i18n="preset">模型</label>
+        <select id="preset"><option value="lite">Lite</option><option value="std">Std</option></select>
+        <label for="backend" data-i18n="backend">GPU 后端</label>
+        <select id="backend"><option value="auto" data-i18n="auto">自动选择</option><option value="webgpu">WebGPU</option><option value="webgl2">WebGL2</option></select>
+        <label for="resolution" data-i18n="resolution">输入分辨率</label>
+        <select id="resolution"><option value="192x128">192 × 128</option><option value="320x192">320 × 192</option><option value="480x288">480 × 288</option></select>
+        <div id="time-control"><label for="time"><span data-i18n="position">中间帧位置</span> <output id="time-value">0.50</output></label><input id="time" type="range" min="0.05" max="0.95" step="0.05" value="0.5"></div>
+        <button type="button" id="run" class="primary" data-i18n="run">运行推理</button>
+        <button type="button" id="reset" data-i18n="reset">恢复原创样例</button>
+        <button type="button" id="probe" data-i18n="probe">检测 GPU 支持</button>
+        <p class="small" data-i18n="note">单次推理演示；不包含实时视频处理或 CPU/WASM 推理后备。</p>
+      </aside>
+      <div class="viewer">
+        <div class="viewer-head"><h2 data-i18n="comparison">画面对比</h2><span id="dimensions">192 × 128</span></div>
+        <div class="frames">
+          <figure><figcaption><strong id="input-a-title">输入 A</strong><label class="upload"><span data-i18n="choose">导入图片</span><input id="file-a" type="file" accept="image/png,image/jpeg,image/webp"></label></figcaption><canvas id="a" width="192" height="128"></canvas></figure>
+          <figure><figcaption><strong id="input-b-title">输入 B</strong><label id="file-b-label" class="upload"><span data-i18n="choose">导入图片</span><input id="file-b" type="file" accept="image/png,image/jpeg,image/webp"></label></figcaption><canvas id="b" width="192" height="128"></canvas></figure>
+          <figure class="result"><figcaption><strong data-i18n="result">AI 输出</strong><button id="download" disabled type="button" data-i18n="save">保存 PNG</button></figcaption><div class="output-wrap"><canvas id="result" width="192" height="128" hidden></canvas><p id="placeholder" data-i18n="placeholder">运行推理后显示实际 GPU 输出</p></div></figure>
+        </div>
+        <div class="telemetry"><div><span data-i18n="actual">实际后端</span><strong id="actual">—</strong></div><div><span data-i18n="model">实际模型</span><strong id="model">—</strong></div><div><span data-i18n="duration">本次推理及回读</span><strong id="duration">—</strong></div><div><span data-i18n="outputsize">输出尺寸</span><strong id="outputsize">—</strong></div></div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <p class="small" data-i18n="method">插帧使用两个归一化输入；超分对比浏览器双线性放大与模型的 2× 输出。输入按比例适配所选分辨率。</p>
+      </div>
+    </section>
+    <section class="licenses"><h2 data-i18n="licenses">模型与许可</h2><p data-i18n="licensecopy">模型来自固定的公开 Release，构建时校验 SHA-256；各模型均提供许可、数据溯源与发布地址。</p><div id="model-links"></div><p><a id="source-link" href="https://github.com/CyberNova2333/frameflow" data-i18n="source">对应源码</a> · <a href="/licenses/LICENSE.txt">AGPLv3</a> · <a href="/licenses/LICENSE-ADDITIONAL_TERMS-zh-CN.md.txt" data-i18n="terms">附加条款</a> · <a href="/licenses/LICENSE-ADDITIONAL_TERMS-en.md.txt">Additional Terms</a> · <a href="/licenses/ASSETS_LICENSES.md.txt" data-i18n="assets">资产清单</a> · <a href="/demo-info.json" data-i18n="manifest">发布清单</a></p></section>
+  </main>
+  <footer>Copyright © CyberNova and respective rights holders.</footer>
+</body>
+</html>
