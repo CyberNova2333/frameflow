@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.cbnv.me/frameflow/">在线文档站</a> · <a href="docs-site/api-reference/index.md">API 与格式参考</a> · <a href="repo-docs/README.md">源码指南</a> · <a href="https://github.com/CyberNova2333/frameflow/releases">Release 权重下载</a>
+  <a href="https://docs.cbnv.me/frameflow/">在线文档站</a> · <a href="https://frameflow.cbnv.me/">功能体验</a> · <a href="docs-site/api-reference/index.md">API 与格式参考</a> · <a href="repo-docs/README.md">源码指南</a> · <a href="https://github.com/CyberNova2333/frameflow/releases">Release 权重下载</a>
 </p>
 
 **FrameFlow** 是面向浏览器与网页模拟器（如 PVSSPW、PPSSPW）的跨浏览器实时画面工作流套件，旗下包含 **GameFI**（光流 AI 插帧）与 **GameSR**（2× AI 实时超分）两个模型家族，采用 **统一紧凑权重格式（`graph.json` + `model.json` + `model.bin`）** 与 **零依赖、零 WASM 的 WebGPU / WebGL2 双后端自动降级运行时**。

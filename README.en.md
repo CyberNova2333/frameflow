@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.cbnv.me/frameflow/en/">Online Docs</a> · <a href="docs-site/en/api-reference/index.md">API &amp; Format Reference</a> · <a href="repo-docs/README.md">Source Guide (ZH)</a> · <a href="https://github.com/CyberNova2333/frameflow/releases">Pre-trained Releases</a>
+  <a href="https://docs.cbnv.me/frameflow/en/">Online Docs</a> · <a href="https://frameflow.cbnv.me/">Playground</a> · <a href="docs-site/en/api-reference/index.md">API &amp; Format Reference</a> · <a href="repo-docs/README.md">Source Guide (ZH)</a> · <a href="https://github.com/CyberNova2333/frameflow/releases">Pre-trained Releases</a>
 </p>
 
 **FrameFlow** is a cross-browser neural video enhancement workflow suite built for web browsers and web emulators such as PVSSPW and PPSSPW. It encompasses two model families — **GameFI** (optical-flow frame interpolation) and **GameSR** (real-time 2× super-resolution) — running via a **compact unified graph format (`graph.json` + `model.json` + `model.bin`)** on a **zero-dependency, zero-WASM WebGPU / WebGL2 dual-backend ES module runtime**.

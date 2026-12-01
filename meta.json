@@ -14,6 +14,8 @@
   "repository": "https://github.com/CyberNova2333/frameflow",
   "homepage": "https://frameflow.cbnv.me",
   "docsUrl": "https://docs.cbnv.me/frameflow/",
+  "demoUrl": "https://frameflow.cbnv.me/",
+  "demoMode": "playground",
   "license": "AGPL-3.0-only",
   "primaryLanguage": "Python",
   "techStack": [
