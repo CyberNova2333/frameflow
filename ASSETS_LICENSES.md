@@ -108,3 +108,10 @@
 | `A-02`；本机合成 UI 训练图所用系统字体（`Noto Sans CJK`、`DejaVu Sans`） | 仅训练期由 `scripts/prepare_sr_data.py` 调用系统字体栅格化为像素训练样本；仓库及权重包内不含字体文件 | Google & Adobe（SIL OFL 1.1） / DejaVu Fonts Team（Bitstream Vera 宽松许可） | SIL OFL 1.1 / Bitstream Vera Font License（随操作系统字体包安装） | 未随仓库或权重打包 | 仅用于离线生成游戏 HUD/对话文字超分训练样本 |
 | `A-03`；IBM Plex Sans（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-*.woff2`；来源：IBM Plex Sans | IBM Corp.（见同目录 `IBM-Plex-Sans-LICENSE.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/IBM-Plex-Sans-LICENSE.txt`） | 否（非项目标识）；仅随 `docs-site` 构建静态分发；可自由替换 | 按 SIL OFL 1.1 随文档站浏览分发；未修改字形 |
 | `A-04`；JetBrains Mono（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/jetbrains-mono-latin-500-normal.woff2`；来源：JetBrains Mono | The JetBrains Mono Project Authors（见同目录 `LICENSE-jetbrains-mono.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt`） | 否（非项目标识）；仅随 `docs-site` 构建静态分发；可自由替换 | 按 SIL OFL 1.1 随文档站代码块渲染使用；未修改字形 |
+
+### 文档独立许可记录 / Documentation licensing record
+
+- **材料与边界 / Materials and scope**：`docs-site/` 中实际纳入官方文档站的原创文档表达（含由 `docs/`、`repo-docs/` 等来源引入的原创正文，以及其编译后的等同表达）；仅限权利人明确授权的内容，不按目录整体改授。软件代码及代码示例、构建脚本、配置、主题组件、第三方材料、字体及项目标识等继续依各自适用许可。
+- **授权主体与依据 / Licensor and basis**：CyberNova 对其享有相应许可权的原创文档作出本独立授权；未来贡献以可核实的实际授权记录为准。
+- **许可证 / License**：保留原有效许可；另行授予非排他性的 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权。该授权不撤销、替代或限制此前已经有效授予的任何许可，不修改 AGPLv3 附加条款。
+- **发布边界 / Publication**：统一文档站计划发布于 https://docs.cbnv.me/frameflow/；文档源码仍在本项目维护，中央仓库仅聚合经批准的编译产物。本记录不表示全部产物已完成第三方许可核验或上线。

@@ -99,5 +99,7 @@ make verify-runtime # Verify WebGPU & WebGL2 numerical parity on local GPU
 
 ## License & Additional Terms
 
+**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the planned [central documentation site](https://docs.cbnv.me/frameflow/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
+
 - First-party source code and self-trained model weights are licensed under [GNU AGPLv3](LICENSE) (`AGPL-3.0-only`).
 - **Additional Terms & Asset Rules**: Subject to [`LICENSE-ADDITIONAL_TERMS-zh-CN.md`](LICENSE-ADDITIONAL_TERMS-zh-CN.md) (v1.6.7-r4, authoritative Chinese text; English reference translation in [`LICENSE-ADDITIONAL_TERMS-en.md`](LICENSE-ADDITIONAL_TERMS-en.md)) under GNU AGPLv3 Section 7. See [`IMPLEMENTATION-GUIDE.zh-en.md`](IMPLEMENTATION-GUIDE.zh-en.md) for engineering guidance and [`ASSETS_LICENSES.md`](ASSETS_LICENSES.md) for contributor, AI tool, third-party dependency, open-licensed media dataset, and identifier disclosures.

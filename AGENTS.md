@@ -41,3 +41,10 @@ Update the walkthrough for input/output or boundary changes and the code map for
 - **仓库地址**：`https://github.com/CyberNova2333/frameflow`
 - **分类与主语言**：`media-engine` · `Python` / `JavaScript`
 - **同步规则**：修改核心模型家族、预设规格或主要能力时，须同步检查并更新根目录 [`meta.json`](meta.json) 与中英文 README。
+
+## 文档维护与发布边界 / Documentation publication boundary
+
+- 本仓库文档源码为唯一维护源；统一文档站仅收集经批准的编译产物，不建立第二份 Markdown 源码。
+- 仅对具有明确授权的原创文档内容适用 CC BY-SA 4.0 独立授权；具体范围见 `ASSETS_LICENSES.md` 与 `CONTRIBUTING.md`。不修改现有 AGPLv3 附加条款。
+- 修复文档必须回到本项目；不得手工修改中央生成页面或未经授权跨仓提交。发布与域名切换遵循本项目现有分支和部署门禁。
+- 记录来源提交、构建及许可校验结果；未获公开批准的内容不得进入公开产物。文档构建不能代替业务验收。
