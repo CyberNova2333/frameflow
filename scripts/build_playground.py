@@ -5,6 +5,7 @@
 from __future__ import annotations
 import argparse
 import hashlib
+from html import escape
 import json
 from pathlib import Path
 import re
@@ -29,6 +30,12 @@ IDS = {
 }
 RUNTIME = ("index.js", "loader.js", "pacer.js", "webgpu-backend.js",
            "webgl2-backend.js")
+# Only known historical entry pages are retained; this is not a catch-all route.
+DOC_REDIRECTS = {
+    "docs/index.html": ("zh-CN", "https://docs.cbnv.me/frameflow/docs/"),
+    "en/index.html": ("en", "https://docs.cbnv.me/frameflow/en/"),
+    "en/docs/index.html": ("en", "https://docs.cbnv.me/frameflow/en/docs/"),
+}
 
 def require(ok, message):
     if not ok:
@@ -116,6 +123,39 @@ def copy_regular(source, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, dest)
 
+def write_doc_redirects(site):
+    for name, (lang, target) in DOC_REDIRECTS.items():
+        title = ("FrameFlow 文档已迁移" if lang == "zh-CN"
+                 else "FrameFlow documentation has moved")
+        label = "继续阅读文档" if lang == "zh-CN" else "Continue to the documentation"
+        page = f"""<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{escape(title)}</title>
+<link rel="canonical" href="{escape(target, quote=True)}">
+<noscript><meta http-equiv="refresh" content="0; url={escape(target, quote=True)}"></noscript>
+</head>
+<body>
+<p>{escape(title)}</p>
+<p><a id="destination" href="{escape(target, quote=True)}">{escape(label)}</a></p>
+<script>
+const target = new URL({json.dumps(target)});
+target.search = location.search;
+target.hash = location.hash;
+document.getElementById("destination").href = target.href;
+location.replace(target.href);
+</script>
+</body>
+</html>
+"""
+        path = site / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8") as f:
+            f.write(page)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -142,6 +182,7 @@ def main():
             copy_regular(ROOT / "playground" / name, site / name)
         for name in RUNTIME:
             copy_regular(ROOT / "runtime" / name, site / "runtime" / name)
+        write_doc_redirects(site)
         info = []
         for key, entry in models.items():
             info.append(unpack_model(fetch_archive(entry, cache), entry, site / "models" / key))

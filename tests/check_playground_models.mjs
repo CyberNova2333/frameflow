@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { parseModel, compilePlan } from '../runtime/loader.js';
 const site = process.argv[2];
 assert.ok(site, 'usage: node tests/check_playground_models.mjs <site>');
@@ -35,3 +36,38 @@ for (const entry of info.models) {
   }
   console.log(entry.label,'release graph and all three input sizes validated');
 }
+
+// Historical documentation entries must remain fixed-origin and work without JS.
+const redirects = {
+  'docs/index.html': 'https://docs.cbnv.me/frameflow/docs/',
+  'en/index.html': 'https://docs.cbnv.me/frameflow/en/',
+  'en/docs/index.html': 'https://docs.cbnv.me/frameflow/en/docs/',
+};
+for (const [file, target] of Object.entries(redirects)) {
+  const html = fs.readFileSync(path.join(site, file), 'utf8');
+  assert.equal(html.match(/<link rel="canonical" href="([^"]+)">/)?.[1], target);
+  assert.equal(html.match(/<a id="destination" href="([^"]+)">/)?.[1], target);
+  assert.equal(html.match(/<noscript><meta http-equiv="refresh" content="0; url=([^"]+)"><\/noscript>/)?.[1], target);
+  assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/i, 'redirects must be self-contained');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 1);
+  for (const [search, hash] of [
+    ['', ''],
+    ['?q=a%2Bb&redirect=https%3A%2F%2Fexample.invalid%2F&value=%26', '#overview-scope-boundaries'],
+  ]) {
+    const link = { href: target };
+    const replaced = [];
+    runInNewContext(scripts[0][1], {
+      URL,
+      location: { search, hash, replace: url => replaced.push(url) },
+      document: { getElementById: id => {
+        assert.equal(id, 'destination');
+        return link;
+      } },
+    }, { timeout: 1000 });
+    assert.deepEqual(replaced, [target + search + hash]);
+    assert.equal(link.href, replaced[0]);
+    assert.equal(new URL(link.href).origin, 'https://docs.cbnv.me');
+  }
+}
+console.log('All three documentation redirects, canonical links, no-JS targets and query/hash handling validated');

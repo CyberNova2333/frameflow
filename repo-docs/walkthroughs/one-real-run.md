@@ -52,6 +52,12 @@ flowchart LR
 
 [帧节拍调度器](../../runtime/pacer.js) 定位 `FrameFlowPacer`、`onSourceFrame`、`tick`；[节点单元测试](../../tests/test_runtime_node.mjs) 定位 `FrameFlowPacer` 调度用例。
 
+## 公开体验站与旧文档入口
+
+单次图像体验使用上述正式运行时与四个锁定 Release 模型；`scripts/build_playground.py` 校验归档大小、摘要和许可后生成完整站点。已有的 `/docs/`、`/en/`、`/en/docs/` 入口分别转向中央文档中的同名页面与语言。目标固定，启用 JavaScript 时保留原查询参数和章节锚点；禁用 JavaScript 时静态刷新与可点击链接指向正文页，不动态复制参数。其他历史路径不作猜测匹配。
+
+路径映射、打包和发布命令见 [体验站维护说明](../../playground/README.md)。跳转页随完整站点发布，不能替代模型校验、源码回执或既有发布门禁；此兼容不改变图形后端或推理行为。
+
 ## 下一步与验证入口
 
 要修改导出算子或前端后端调度，继续查看[按职责找代码](../code-map.md)；如需排查半精度解码或共享纹理生命周期，参阅[WebGPU 与 WebGL2 双后端运行时](../modules/dual-backend-runtime.md)。
