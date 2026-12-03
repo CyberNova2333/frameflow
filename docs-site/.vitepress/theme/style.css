@@ -385,7 +385,7 @@ html:not(.motion-on) .vp-doc h2::after {
 .VPNavScreen {
   background: var(--adv-docs-canvas);
 }
-@media (min-width: 768px) and (max-width: 1279px) {
+@media (min-width: 768px) and (max-width: 1439px) {
   .VPNavBarMenu {
     display: none !important;
   }
