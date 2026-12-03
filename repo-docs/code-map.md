@@ -65,6 +65,15 @@
 
 相关验证：通过 `make test` 在五秒级本地 CPU 环境下完成执行。
 
+## `docs-site/`
+
+文档主题在中央站的项目子路径下运行；明确中英地址保持语言，只有中立首页按偏好选择。
+
+| 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
+| --- | --- | --- | --- |
+| [语言路由与菜单](../docs-site/.vitepress/theme/i18n.ts) | 识别实际 base 下的语言路径、同步显式选择并限制首页自动导流 | `checkAndApplyLanguageRedirect / syncLanguageOnRoute / setupLanguageSwitcherListener` | 主题 Layout 与 enhanceApp |
+| [语言边界回归](../docs-site/tests/i18n.test.mjs) | 验证根路径与子路径、相反语言偏好、同源菜单和存储受限状态 | `node:test` | docs-site test 与 docs:build 发布前门禁 |
+
 ## 覆盖范围
 
 上述清单覆盖 FrameFlow 第一方 Python 模块、浏览器 JS 运行时、常用离线准备/验证/打包脚本以及 CPU 单测入口；实际训练产生的 `checkpoints/`、`dist/` 与 `data/` 目录已被 Git 忽略并在[指南变更记录](change-log.md)中另行区分产物状态。
