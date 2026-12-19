@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.0.0",
+  "repository": "CyberNova2333/frameflow",
+  "visibility": "public",
+  "category": "framework",
+  "description": "面向浏览器与网页模拟器（如 PVSSPW、PPSSPW）的帧流工作流套件（含 GameFI 光流插帧与 GameSR 2× 超分），提供训练、蒸馏、导出与零依赖 WebGPU/WebGL2 双后端运行时。",
+  "topics": [
+    "frame-interpolation",
+    "optical-flow",
+    "super-resolution",
+    "webgl2",
+    "webgpu"
+  ],
+  "homepage": "https://frameflow.cbnv.me",
+  "license": "AGPL-3.0-only",
+  "readme": {
+    "primary": "zh-CN",
+    "languages": [
+      "zh-CN",
+      "en"
+    ]
+  },
+  "docsSite": {
+    "path": "docs-site",
+    "url": "https://docs.cbnv.me/frameflow/"
+  },
+  "workflows": {
+    "ci": ".github/workflows/ci.yml",
+    "docsPages": ".github/workflows/docs-pages.yml"
+  }
+}
