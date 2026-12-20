@@ -22,9 +22,8 @@ NOTICE = ("LICENSE", "LICENSE-ADDITIONAL_TERMS-zh-CN.md",
           "ASSETS_LICENSES.md")
 MODEL_FILES = ("graph.json", "model.json", "model.bin", "DATA_PROVENANCE.json", *NOTICE)
 ARCHIVE_FILES = {*MODEL_FILES, "metrics.jsonl"}
+# GameFI weights are temporarily suspended from distribution and excluded here.
 IDS = {
-    "gamefi-lite": ("interp", "GameFI-Lite", "weights-v0.1.0"),
-    "gamefi-std": ("interp", "GameFI-Std", "weights-v0.1.0"),
     "gamesr-sr_lite": ("sr", "GameSR-Lite", "sr-weights-v0.1.0"),
     "gamesr-sr_std": ("sr", "GameSR-Std", "sr-weights-v0.1.0"),
 }

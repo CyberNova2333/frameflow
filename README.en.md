@@ -17,6 +17,8 @@
 
 **FrameFlow** is a cross-browser neural video enhancement workflow suite built for web browsers and web emulators such as PVSSPW and PPSSPW. It encompasses two model families — **GameFI** (optical-flow frame interpolation) and **GameSR** (real-time 2× super-resolution) — running via a **compact unified graph format (`graph.json` + `model.json` + `model.bin`)** on a **zero-dependency, zero-WASM WebGPU / WebGL2 dual-backend ES module runtime**.
 
+> **Distribution status (2026-12-20)**: GameFI interpolation weights are suspended from distribution — the GitHub Release and online Playground have been withdrawn, and the GameFI switches in PVSSPW / PPSSPW are temporarily pinned off. GameSR is unchanged. GameFI will be re-evaluated after retraining on compliant synthetic game-scene data and architecture validation.
+
 ## Capability Scope & Explicit Non-Goals
 
 - **What it delivers**:

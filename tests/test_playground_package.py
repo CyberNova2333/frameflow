@@ -12,7 +12,7 @@ from build_playground import read_lock, unpack_model, digest, MODEL_FILES
 class PlaygroundPackageTests(unittest.TestCase):
     def test_lock(self):
         root = Path(__file__).resolve().parents[1]
-        self.assertEqual(len(read_lock(root / "playground/models.lock.json")), 4)
+        self.assertEqual(len(read_lock(root / "playground/models.lock.json")), 2)
     def fixture(self, directory, extra=None, omit=None):
         path = directory / "model.tar.gz"
         values = dict.fromkeys(MODEL_FILES, b"notice")

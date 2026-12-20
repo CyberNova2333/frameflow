@@ -17,6 +17,8 @@
 
 **FrameFlow** 是面向浏览器与网页模拟器（如 PVSSPW、PPSSPW）的跨浏览器实时画面工作流套件，旗下包含 **GameFI**（光流 AI 插帧）与 **GameSR**（2× AI 实时超分）两个模型家族，采用 **统一紧凑权重格式（`graph.json` + `model.json` + `model.bin`）** 与 **零依赖、零 WASM 的 WebGPU / WebGL2 双后端自动降级运行时**。
 
+> **流通状态（2026-12-20）**：GameFI 插帧权重已暂停流通——GitHub Release 与在线 Playground 已下架，PVSSPW / PPSSPW 中的 GameFI 开关已临时固定关闭；GameSR 保持不变。GameFI 将在合规合成游戏场景数据与新架构验证后重新评估发布。
+
 ## 能力边界与明确非目标
 
 - **能做到什么程度**：

@@ -1,6 +1,6 @@
 # FrameFlow Playground
 
-This static workbench uses the production FrameFlow runtime and the four released GameFI/GameSR model packages. Select an input resolution, model and backend, run single-frame interpolation or 2× upscaling, and download the actual output. The original generated sample or local PNG/JPEG/WebP input stays in the browser. No backend service or user upload is involved.
+This static workbench uses the production FrameFlow runtime and the two released GameSR model packages. GameFI interpolation weights are temporarily suspended from distribution and are not built into the site. Select an input resolution, model and backend, run 2× upscaling, and download the actual output. The original generated sample or local PNG/JPEG/WebP input stays in the browser. No backend service or user upload is involved.
 
 Build from a clean source checkout:
 

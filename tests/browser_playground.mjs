@@ -17,7 +17,7 @@ try {
  const caps=await page.evaluate(async()=>{const api=await import('/runtime/index.js');return api.probeCapabilities();});console.log('GPU',JSON.stringify(caps));
  assert.equal(caps.webgl2.supported,true,'WebGL2 required in hardware check');
  const backends=caps.webgpu.supported?['webgpu','webgl2']:['webgl2'];
- for(const backend of backends)for(const task of ['interp','sr'])for(const preset of ['lite','std']){
+ for(const backend of backends)for(const task of ['sr'])for(const preset of ['lite','std']){
    await page.selectOption('#task',task);await page.selectOption('#preset',preset);await page.selectOption('#backend',backend);
    await page.click('#run');
    await page.waitForFunction(()=>!document.querySelector('#run').disabled,null,{timeout:90000});

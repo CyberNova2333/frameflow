@@ -9,7 +9,8 @@ const site = process.argv[2];
 assert.ok(site, 'usage: node tests/check_playground_models.mjs <site>');
 const info = JSON.parse(fs.readFileSync(path.join(site,'demo-info.json'),'utf8'));
 assert.equal(info.schema,1);
-assert.equal(info.models.length,4);
+assert.equal(info.models.length,2);
+for (const entry of info.models) assert.equal(entry.task,'sr');
 for (const entry of info.models) {
   const dir=path.join(site,'models',entry.id);
   const model=parseModel(
