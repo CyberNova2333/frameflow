@@ -99,6 +99,17 @@ make test           # Run fast CPU Python unit tests + Node runtime tests
 make verify-runtime # Verify WebGPU & WebGL2 numerical parity on local GPU
 ```
 
+## License-clean synthetic game-scene data
+
+To cover game-like cel edges, low-resolution resampling, static HUD text and fast articulated motion without third-party captures, the repository includes a fully self-authored procedural renderer (`frameflow/synth_game.py`). It produces `A / GT / B` frames together with exact midpoint-to-A/B optical flow, visibility masks and static HUD masks, and can materialize triplets or clips:
+
+```bash
+make data-synth-game    # 100% procedural, no third-party media or fonts
+make eval-synth-game    # PSNR (vs blend), HUD MAD and exact-flow EPE on synthetic validation
+```
+
+`scripts/train.py` accepts `--synthetic-game` / `--synthetic-game-data` and `--flow-gt-weight` for ground-truth flow supervision (`FrameFlowLoss(w_flow_gt=...)`).
+
 ## License & Additional Terms
 
 **Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the [central documentation site](https://docs.cbnv.me/frameflow/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.

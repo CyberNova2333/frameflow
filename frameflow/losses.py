@@ -93,6 +93,7 @@ class FrameFlowLoss(nn.Module):
         w_hud: float = 0.5,
         w_kd_flow: float = 0.08,
         w_kd_render: float = 0.3,
+        w_flow_gt: float = 0.0,
     ) -> None:
         super().__init__()
         self.w_l1 = w_l1
@@ -105,6 +106,7 @@ class FrameFlowLoss(nn.Module):
         self.w_hud = w_hud
         self.w_kd_flow = w_kd_flow
         self.w_kd_render = w_kd_render
+        self.w_flow_gt = w_flow_gt
 
     def forward(
         self,
@@ -115,6 +117,8 @@ class FrameFlowLoss(nn.Module):
         t: torch.Tensor,
         hud_mask: torch.Tensor | None = None,
         teacher_out: dict[str, torch.Tensor] | None = None,
+        flow_gt: torch.Tensor | None = None,
+        vis_gt: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, dict[str, float]]:
         pred = out["render"].float()
         gt_f = gt.float()
@@ -171,6 +175,20 @@ class FrameFlowLoss(nn.Module):
             "warp": float(l_warp.detach()),
             "res": float(l_res.detach()),
         }
+
+        # Exact synthetic/ground-truth flow supervision (optional; full-res px units)
+        if flow_gt is not None and self.w_flow_gt > 0:
+            hq, wq = flow_tq.shape[-2:]
+            target = F.interpolate(flow_gt.float(), size=(hq, wq), mode="area")
+            if vis_gt is not None:
+                vq = F.interpolate(vis_gt.float(), size=(hq, wq), mode="area").clamp(0.0, 1.0)
+                weight = torch.cat([vq[:, 0:1].expand(-1, 2, -1, -1), vq[:, 1:2].expand(-1, 2, -1, -1)], dim=1)
+            else:
+                weight = torch.ones_like(flow_tq)
+            denom = weight.sum()
+            l_flow_gt = (charbonnier(flow_tq - target) * weight).sum() / (denom + 1e-6) if float(denom) > 0 else pred.new_zeros(())
+            total = total + self.w_flow_gt * l_flow_gt
+            metrics["flow_gt"] = float(l_flow_gt.detach())
 
         # Explicit static HUD supervision: zero flow + ultra-sharp reconstruction on HUD mask
         if hud_mask is not None and hud_mask.sum() > 0:

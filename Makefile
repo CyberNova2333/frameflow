@@ -6,7 +6,7 @@ LITE_OUT := checkpoints/lite
 RELEASE_TAG ?= weights-v0.1.0
 GITHUB_REPO ?= CyberNova2333/frameflow
 
-.PHONY: help env-check test test-runtime parity verify-runtime data-list data-check data-starter data-full data-local train-std train-lite eval-game package-release publish-github
+.PHONY: help env-check test test-runtime parity verify-runtime data-list data-check data-starter data-full data-local data-synth-game train-std train-lite train-synth-std eval-game eval-synth-game package-release publish-github
 
 help:
 	@echo "FrameFlow commands:"
@@ -20,9 +20,12 @@ help:
 	@echo "  make data-starter    - Download & slice starter CC-BY videos (~727 MB)"
 	@echo "  make data-full       - Download & slice full CC-BY + Xiph 50/60fps catalog"
 	@echo "  make data-local      - Slice user videos placed in data/raw_local/"
+	@echo "  make data-synth-game - Generate 100% procedural game-scene triplets with exact flow/HUD GT"
 	@echo "  make train-std       - Train GameFI-Std (100K steps, auto-resume, ~1.5h on RTX 5070 Ti)"
 	@echo "  make train-lite      - Distill GameFI-Lite from Std (50K steps, auto-resume, ~40m)"
+	@echo "  make train-synth-std - Train GameFI-Std on the synthetic game-scene dataset with GT flow loss"
 	@echo "  make eval-game       - Render zoom comparison montages on PVSSPW captured battle frames"
+	@echo "  make eval-synth-game - Evaluate checkpoints (PSNR/EPE/HUD) on synthetic game-scene triplets"
 	@echo "  make package-release - Package trained exports into dist/ with SHA256SUMS & RELEASE_NOTES"
 	@echo "  make publish-github  - Publish dist/ weights directly to GitHub Release (RELEASE_TAG=...)"
 
@@ -58,6 +61,24 @@ data-full:
 
 data-local:
 	$(PY) scripts/prepare_data.py --tier local-only --data-dir $(DATA_DIR) --height 544
+
+data-synth-game:
+	$(PY) scripts/prepare_synthetic_game_data.py --out $(DATA_DIR)/synth_game --train 400 --val 64 --width 480 --height 288
+
+train-synth-std:
+	$(PY) scripts/train.py \
+		--preset std \
+		--synthetic-game-data $(DATA_DIR)/synth_game \
+		--flow-gt-weight 0.1 \
+		--out $(STD_OUT) \
+		--steps 100000 --batch 16 --lr 3e-4 \
+		--val-every 2500 --save-every 5000 --auto-resume
+
+eval-synth-game:
+	$(PY) scripts/eval_synthetic_game.py \
+		--ckpts $$( [ -f $(STD_OUT)/best.pt ] && echo $(STD_OUT)/best.pt || echo $(STD_OUT)/latest.pt ) \
+		        $$( [ -f $(LITE_OUT)/best.pt ] && echo $(LITE_OUT)/best.pt || echo $(LITE_OUT)/latest.pt ) \
+		--data $(DATA_DIR)/synth_game --out eval_outputs/synth_game
 
 train-std:
 	$(PY) scripts/train.py \

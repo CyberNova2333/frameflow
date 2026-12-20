@@ -21,8 +21,10 @@
 | [超分配置与网络](../frameflow/sr_model.py) | 定义轻量残差主干与双线性基准加像素重排二倍超分结构 | `GameSRNet / ResPair / SrModelConfig` | 超分训练、超分导出与视觉评测 |
 | [插帧与超分导出](../frameflow/export.py) | 构造动态拓扑并写出小端十六位半精度权重与张量清单 | `build_graph_json / export_model / export_sr_model` | 训练收口保存、单元测试与权重发布 |
 | [训练损失与数据集](../frameflow/losses.py) | 组合拉普拉斯、人口统计结构与合成静态界面零光流约束 | `FrameFlowLoss / GameSRLoss / overlay_synthetic_hud` | 插帧与超分训练脚本 |
+| [合成游戏场景渲染器](../frameflow/synth_game.py) | 零第三方素材程序化生成 2D/2.5D 游戏帧及精确光流/可见性/HUD 真值 | `ProceduralGameScene / render_synthetic_game_triplet / materialize_triplets` | 合成数据制备脚本、在线/离线合成数据集与评测脚本 |
+| [合成游戏数据集接口](../frameflow/dataset.py) | 在线生成与离线读取带 GT 光流/可见性掩码的游戏三元组 | `SyntheticGameDataset / SyntheticGameFileDataset` | `scripts/train.py`、合成评测脚本与单测 |
 
-相关验证：`tests/test_frameflow.py` 覆盖模型参数量、前向形状、梯度与导出读写。
+相关验证：`tests/test_frameflow.py` 覆盖模型参数量、前向形状、梯度与导出读写；`tests/test_synth_game.py` 覆盖合成渲染契约、光流反向翘曲一致性、无损确定性、数据集与评测/训练接入。
 
 ## `runtime/`
 
@@ -47,6 +49,8 @@
 | --- | --- | --- | --- |
 | [训练数据制备](../scripts/prepare_data.py) | 下载开源视频、过滤黑帧切镜并按哈希划定训练与验证集 | `resolve_ffmpeg / VideoSource` | 云端训练一键脚本与 Makefile 数据目标 |
 | [超分数据制备](../scripts/prepare_sr_data.py) | 汇集开放影视帧、几何线稿与合成游戏界面文字生成验证集 | `is_val_key / extract_video_frames` | 超分训练前置步骤 |
+| [合成游戏数据制备](../scripts/prepare_synthetic_game_data.py) | 物化自研程序化游戏三元组（PNG + flow/vis/hud GT）或连续帧 clip | `materialize_triplets / _make_clips` | `make data-synth-game` 与合成训练/评测 |
+| [合成游戏评测](../scripts/eval_synthetic_game.py) | 在合成验证集报告 PSNR、线性混合基线、HUD MAD 与精确光流 EPE | `psnr_u8 / flow_epe` | `make eval-synth-game` 与模型对比 |
 | [训练与蒸馏入口](../scripts/train.py) | 执行混合精度训练、冻结教师蒸馏及最优权重自动导出 | `update_ema / run_validation` | 本地独显训练与云端工作流 |
 | [双后端数值对齐校验](../scripts/verify_backends.py) | 驱动无头 Edge 运行真机着色器并对比 PyTorch 参考输出 | `init_nontrivial / psnr_u8` | 交付前数值对齐核查与 CI |
 | [发行包合规打包](../scripts/package_release.py) | 收集模型三文件、五份许可文件、数据来源清单并生成校验摘要 | `pick_export_dir / sha256_file` | 本地或云端发版流水线 |
@@ -61,6 +65,7 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | [PyTorch 单元测试](../tests/test_frameflow.py) | 校验模型参数数量、动态时间步前向形状、梯度回传与导出格式 | `TestFrameFlow / test_presets_and_param_counts` | Makefile `test` 目标与 CI |
+| [合成渲染与数据集单测](../tests/test_synth_game.py) | 校验合成三元组契约、光流反向翘曲一致性、低分辨率路径、数据集与 GT 光流损失 | `TestSynthGame / test_flow_matches_backward_warp` | Makefile `test` 目标与 CI |
 | [Node 运行时单元测试](../tests/test_runtime_node.mjs) | 导出临时模型并用纯 JS 加载器验证十六位解码、计划展开与节拍队列 | `f16ToF32 / compilePlan / FrameFlowPacer` | Makefile `test-runtime` 与 CI |
 
 相关验证：通过 `make test` 在五秒级本地 CPU 环境下完成执行。

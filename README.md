@@ -116,11 +116,13 @@ frameflow/
 │   ├── webgl2-backend.js        # 纯 GLSL ES 3.00 WebGL2 后端（RGBA16F TEXTURE_2D_ARRAY + MRT，支持共享 GL）
 │   ├── pacer.js                 # 无回读阻塞 2x/3x 实时帧节拍器
 │   └── types.d.ts               # 完整 TypeScript 声明
-├── frameflow/                   # GameFI (FrameFlowNet 兼容别名) 与 GameSR PyTorch 模型、损失、导出器
+├── frameflow/                   # GameFI (FrameFlowNet 兼容别名) 与 GameSR PyTorch 模型、损失、导出器、合成场景渲染器
 ├── scripts/
 │   ├── prepare_data.py          # 下载 GameFI 所需 CC-BY / 开源 50-60fps 视频并切分 train/val
 │   ├── prepare_sr_data.py       # 准备 GameSR 2× 超分训练数据（CC-BY / Xiph / SYNLA MIT / 合成 HUD）
-│   ├── train.py / train_sr.py   # bf16 训练、验证、知识蒸馏与权重自动导出
+│   ├── prepare_synthetic_game_data.py # 生成零第三方素材的程序化游戏场景三元组（含精确 flow/vis/HUD GT）
+│   ├── eval_synthetic_game.py   # 在合成游戏验证集评测 PSNR / 混合基线 / HUD MAD / 光流 EPE
+│   ├── train.py / train_sr.py   # bf16 训练、验证、知识蒸馏与权重自动导出（支持合成游戏数据与 GT 流损失）
 │   ├── package_release.py       # 打包权重压缩包（gamefi-* / gamesr-*）、SHA256SUMS.txt 与 RELEASE_NOTES.md
 │   ├── publish_github_release.sh# 自动创建/更新 GitHub Release 并上传全部权重（支持 gh 或 GITHUB_TOKEN）
 │   ├── eval_pairs.py / eval_sr_visual.py  # 真实游戏连续帧与超分视觉评测及对比图生成
@@ -161,6 +163,10 @@ make verify-runtime
 
 # 1. 下载并切分 100% 合规 CC-BY / 开源 50-60fps 训练素材
 make data-starter
+
+# 可选：零第三方素材的自研程序化游戏场景数据（精确 flow/vis/HUD 真值），用于游戏域与光流监督
+make data-synth-game
+make eval-synth-game
 
 # 2. 训练 GameFI-Std（100K 步）与蒸馏 GameFI-Lite（50K 步）
 make train-std

@@ -6,6 +6,7 @@ All tensors returned in BGR [3, H, W] float32 in [0, 1] matching the FrameFlow m
 """
 from __future__ import annotations
 
+import json
 import math
 import random
 from pathlib import Path
@@ -396,3 +397,108 @@ class SyntheticSmokeDataset(Dataset):
             "t": torch.tensor(t_val, dtype=torch.float32),
             "hud_mask": torch.from_numpy(hud_mask).unsqueeze(0),
         }
+
+
+def _pack_synthetic_game(data: dict) -> dict[str, torch.Tensor]:
+    """Convert RGB uint8 renderer output into model-ready BGR tensors + GT masks."""
+    def to_bgr(arr: np.ndarray) -> torch.Tensor:
+        bgr = np.ascontiguousarray(arr[:, :, ::-1]).astype(np.float32) / 255.0
+        return torch.from_numpy(bgr.transpose(2, 0, 1).copy())
+
+    return {
+        "A": to_bgr(data["A"]),
+        "GT": to_bgr(data["GT"]),
+        "B": to_bgr(data["B"]),
+        "t": torch.tensor(float(data["meta"]["t"]), dtype=torch.float32),
+        "hud_mask": torch.from_numpy(np.asarray(data["hud_mask"], dtype=np.float32)).unsqueeze(0),
+        "flow_gt": torch.from_numpy(np.asarray(data["flow_gt"], dtype=np.float32)),
+        "vis_gt": torch.from_numpy(np.asarray(data["vis_gt"], dtype=np.float32)),
+    }
+
+
+class SyntheticGameDataset(Dataset):
+    """On-the-fly procedural game-scene triplets with exact flow/visibility GT.
+
+    Each index deterministically maps to a scene seed, time phase ``t`` and motion
+    scale, so repeated epochs are stable and validation splits are reproducible.
+    """
+
+    def __init__(
+        self,
+        length: int = 4096,
+        width: int = 480,
+        height: int = 288,
+        seed: int = 20261220,
+        split: str = "train",
+        t_values: tuple[float, ...] = (0.5, 1.0 / 3.0, 2.0 / 3.0, 0.25, 0.75),
+        duration: float = 1.0 / 30.0,
+        motion_scales: tuple[float, ...] = (0.7, 1.2, 2.0, 3.2, 4.5),
+        render_scale: float | None = None,
+        hud: bool = True,
+        quantize: bool = True,
+    ) -> None:
+        from .synth_game import render_synthetic_game_triplet
+
+        self._render = render_synthetic_game_triplet
+        self.length = int(length)
+        self.width = int(width)
+        self.height = int(height)
+        self.seed = int(seed)
+        self.split = split
+        self.t_values = tuple(float(x) for x in t_values)
+        self.duration = float(duration)
+        self.motion_scales = tuple(float(x) for x in motion_scales)
+        self.render_scale = render_scale
+        self.hud = hud
+        self.quantize = quantize
+
+    def __len__(self) -> int:
+        return self.length
+
+    def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
+        offset = 0 if self.split == "train" else 7777
+        rng = np.random.default_rng(self.seed * 100003 + offset + int(idx))
+        t_val = float(self.t_values[int(rng.integers(0, len(self.t_values)))])
+        mscale = float(self.motion_scales[int(rng.integers(0, len(self.motion_scales)))])
+        sample_seed = int(rng.integers(0, 2**31 - 1))
+        data = self._render(
+            sample_seed, width=self.width, height=self.height, t=t_val,
+            duration=self.duration, motion_scale=mscale,
+            render_scale=self.render_scale, hud=self.hud, quantize=self.quantize,
+        )
+        return _pack_synthetic_game(data)
+
+
+class SyntheticGameFileDataset(Dataset):
+    """Read triplets materialized by ``scripts/prepare_synthetic_game_data.py``."""
+
+    def __init__(self, root: str | Path, split: str = "train") -> None:
+        self.dir = Path(root) / split
+        meta_path = self.dir / "meta.jsonl"
+        if not meta_path.is_file():
+            raise FileNotFoundError(f"Missing synthetic game metadata: {meta_path}")
+        self.records = [json.loads(line) for line in meta_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if not self.records:
+            raise RuntimeError(f"No synthetic samples listed in {meta_path}")
+
+    def __len__(self) -> int:
+        return len(self.records)
+
+    def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
+        rec = self.records[idx]
+        stem = rec["sample"]
+        def load_rgb(path: Path) -> np.ndarray:
+            with Image.open(path) as im:
+                return np.asarray(im.convert("RGB"), dtype=np.uint8)
+        gt = np.load(self.dir / f"{stem}_gt.npz")
+        data = {
+            "A": load_rgb(self.dir / f"{stem}_A.png"),
+            "GT": load_rgb(self.dir / f"{stem}_GT.png"),
+            "B": load_rgb(self.dir / f"{stem}_B.png"),
+            "flow_gt": gt["flow_gt"].astype(np.float32),
+            "vis_gt": gt["vis_gt"].astype(np.float32),
+            "hud_mask": gt["hud_mask"].astype(np.float32),
+            "meta": {"t": float(rec["t"]), "seed": int(rec["seed"]), "width": int(rec["width"]),
+                     "height": int(rec["height"])},
+        }
+        return _pack_synthetic_game(data)

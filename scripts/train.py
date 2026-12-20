@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -30,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from frameflow.config import get_preset
 from frameflow.dataset import (
     SequenceFrameDataset,
+    SyntheticGameDataset,
+    SyntheticGameFileDataset,
     SyntheticSmokeDataset,
     ValidationTripletDataset,
     WeightedMixDataset,
@@ -62,6 +65,7 @@ def run_validation(
     psnr_half: list[float] = []
     psnr_arb: list[float] = []
     hud_l1: list[float] = []
+    flow_epe: list[float] = []
 
     for batch in val_loader:
         a = batch["A"].to(device, non_blocking=True)
@@ -69,6 +73,11 @@ def run_validation(
         gt = batch["GT"].to(device, non_blocking=True)
         t = batch["t"].to(device, non_blocking=True)
         hm = batch["hud_mask"].to(device, non_blocking=True)
+        flow_gt = batch.get("flow_gt")
+        vis_gt = batch.get("vis_gt")
+        if flow_gt is not None:
+            flow_gt = flow_gt.to(device, non_blocking=True).float()
+            vis_gt = vis_gt.to(device, non_blocking=True).float() if vis_gt is not None else None
 
         with torch.amp.autocast(
             device_type=device.type,
@@ -77,6 +86,22 @@ def run_validation(
         ):
             out = model(a, b, t)
             pred = out["render"].float()
+
+        if flow_gt is not None:
+            pf = out["flow_tq"].float()
+            hq, wq = pf.shape[-2:]
+            target = F.interpolate(flow_gt, size=(hq, wq), mode="area")
+            if vis_gt is not None:
+                vq = F.interpolate(vis_gt, size=(hq, wq), mode="area").clamp(0.0, 1.0)
+                wa, wb = vq[:, 0:1], vq[:, 1:2]
+            else:
+                wa = torch.ones_like(pf[:, 0:1])
+                wb = torch.ones_like(pf[:, 2:3])
+            ea = torch.linalg.vector_norm(pf[:, 0:2] - target[:, 0:2], dim=1, keepdim=True) * wa
+            eb = torch.linalg.vector_norm(pf[:, 2:4] - target[:, 2:4], dim=1, keepdim=True) * wb
+            denom = wa.sum() + wb.sum()
+            if float(denom) > 0:
+                flow_epe.append(float((ea.sum() + eb.sum()) / denom))
 
         for i in range(pred.shape[0]):
             p = psnr(pred[i : i + 1], gt[i : i + 1])
@@ -92,13 +117,16 @@ def run_validation(
     def avg(xs: list[float]) -> float:
         return round(sum(xs) / len(xs), 3) if xs else 0.0
 
-    return {
+    result = {
         "val_psnr": avg(psnr_all),
         "val_psnr_t05": avg(psnr_half),
         "val_psnr_arb": avg(psnr_arb),
         "val_hud_mad255": avg(hud_l1),
         "val_n": len(psnr_all),
     }
+    if flow_epe:
+        result["val_flow_epe"] = avg(flow_epe)
+    return result
 
 
 def main() -> None:
@@ -109,6 +137,15 @@ def main() -> None:
     ap.add_argument("--data-weights", nargs="*", type=float, default=[], help="Optional sampling weights matching --data")
     ap.add_argument("--val-data", nargs="*", default=[], help="Validation clip directories")
     ap.add_argument("--synthetic", action="store_true", help="Use procedural smoke dataset")
+    ap.add_argument("--synthetic-game", action="store_true",
+                    help="Use on-the-fly procedural game-scene dataset with exact flow GT")
+    ap.add_argument("--synthetic-game-data", default=None,
+                    help="Directory produced by scripts/prepare_synthetic_game_data.py (triplets mode)")
+    ap.add_argument("--synth-width", type=int, default=480)
+    ap.add_argument("--synth-height", type=int, default=288)
+    ap.add_argument("--synth-seed", type=int, default=20261220)
+    ap.add_argument("--flow-gt-weight", type=float, default=0.0,
+                    help="Weight for exact GT flow loss (synthetic game data)")
     ap.add_argument("--teacher", default=None, help="Path to GameFI-Std checkpoint (.pt) for distillation")
     ap.add_argument("--resume", default=None, help="Explicit checkpoint path to resume from")
     ap.add_argument("--auto-resume", action="store_true", help="Automatically resume from <out>/latest.pt if present")
@@ -148,7 +185,16 @@ def main() -> None:
         print(f"[train] Loaded frozen teacher ({t_cfg.name}, {teacher.param_count():,} params) from {args.teacher}")
 
     epoch_samples = max(args.batch * 256, 4096)
-    if args.synthetic or not args.data:
+    if args.synthetic_game_data:
+        ds = SyntheticGameFileDataset(args.synthetic_game_data, split="train")
+        print(f"[train] Using SyntheticGameFileDataset ({len(ds)} samples) from {args.synthetic_game_data}")
+    elif args.synthetic_game:
+        ds = SyntheticGameDataset(
+            length=epoch_samples, width=args.synth_width, height=args.synth_height,
+            seed=args.synth_seed, split="train", hud=True, quantize=True,
+        )
+        print(f"[train] Using SyntheticGameDataset ({args.synth_width}x{args.synth_height}, seed={args.synth_seed})")
+    elif args.synthetic or not args.data:
         ds = SyntheticSmokeDataset(length=epoch_samples, crop_size=args.crop, hud_prob=args.hud_prob)
         print(f"[train] Using SyntheticSmokeDataset (crop={args.crop}, hud_prob={args.hud_prob})")
     else:
@@ -189,11 +235,26 @@ def main() -> None:
     )
 
     val_loader = None
-    val_roots = [Path(d) for d in args.val_data if Path(d).exists()]
-    if val_roots:
-        vds = ValidationTripletDataset(val_roots, crop_size=args.crop, max_samples=args.val_samples)
+    if args.synthetic_game_data:
+        try:
+            vds = SyntheticGameFileDataset(args.synthetic_game_data, split="val")
+            val_loader = DataLoader(vds, batch_size=min(8, args.batch), shuffle=False, num_workers=min(2, args.workers))
+            print(f"[train] Validation enabled: {len(vds)} synthetic game triplets from {Path(args.synthetic_game_data) / 'val'}")
+        except FileNotFoundError:
+            print(f"[train] Synthetic game validation split not found under {args.synthetic_game_data}")
+    elif args.synthetic_game:
+        vds = SyntheticGameDataset(
+            length=args.val_samples, width=args.synth_width, height=args.synth_height,
+            seed=args.synth_seed, split="val", hud=True, quantize=True,
+        )
         val_loader = DataLoader(vds, batch_size=min(8, args.batch), shuffle=False, num_workers=min(2, args.workers))
-        print(f"[train] Validation enabled: {len(vds)} deterministic triplets from {[str(r) for r in val_roots]}")
+        print(f"[train] Validation enabled: {len(vds)} synthetic game triplets")
+    else:
+        val_roots = [Path(d) for d in args.val_data if Path(d).exists()]
+        if val_roots:
+            vds = ValidationTripletDataset(val_roots, crop_size=args.crop, max_samples=args.val_samples)
+            val_loader = DataLoader(vds, batch_size=min(8, args.batch), shuffle=False, num_workers=min(2, args.workers))
+            print(f"[train] Validation enabled: {len(vds)} deterministic triplets from {[str(r) for r in val_roots]}")
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4, betas=(0.9, 0.99))
     warmup_steps = min(1000, max(20, args.steps // 20))
@@ -205,7 +266,7 @@ def main() -> None:
         return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
-    criterion = FrameFlowLoss().to(device)
+    criterion = FrameFlowLoss(w_flow_gt=args.flow_gt_weight).to(device)
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -286,6 +347,12 @@ def main() -> None:
             gt = batch["GT"].to(device, non_blocking=True)
             t = batch["t"].to(device, non_blocking=True)
             hud_mask = batch["hud_mask"].to(device, non_blocking=True)
+            flow_gt = batch.get("flow_gt")
+            vis_gt = batch.get("vis_gt")
+            if flow_gt is not None:
+                flow_gt = flow_gt.to(device, non_blocking=True)
+            if vis_gt is not None:
+                vis_gt = vis_gt.to(device, non_blocking=True)
 
             k_cur = args.k_train if args.k_train is not None else (
                 1 if cfg.k_default == 1 else (1 if (step % 3 == 0) else cfg.k_default)
@@ -302,7 +369,10 @@ def main() -> None:
                     with torch.no_grad():
                         t_out = teacher(a, b, t)
                 out = model(a, b, t, k=k_cur)
-                loss, metrics = criterion(out, a, b, gt, t, hud_mask=hud_mask, teacher_out=t_out)
+                loss, metrics = criterion(
+                    out, a, b, gt, t, hud_mask=hud_mask, teacher_out=t_out,
+                    flow_gt=flow_gt, vis_gt=vis_gt,
+                )
 
             if scaler.is_enabled():
                 scaler.scale(loss).backward()
@@ -344,10 +414,12 @@ def main() -> None:
                 is_best = vstat["val_psnr"] > best_psnr
                 if is_best:
                     best_psnr = vstat["val_psnr"]
+                epe_part = f" | EPE={vstat['val_flow_epe']:.2f}px" if "val_flow_epe" in vstat else ""
                 print(
                     f"  [val] step={step} | PSNR={vstat['val_psnr']:.2f}dB "
                     f"(t=0.5: {vstat['val_psnr_t05']:.2f}dB, arb-t: {vstat['val_psnr_arb']:.2f}dB) "
                     f"| HUD MAD={vstat['val_hud_mad255']:.2f}/255"
+                    + epe_part
                     + (" *" if is_best else ""),
                     flush=True,
                 )

@@ -9,6 +9,16 @@
 - **超分数据源**（[超分数据脚本](../../scripts/prepare_sr_data.py)）：除开放高清影视截帧外，混入 MIT 许可的合成线稿集以及本地矢量字体引擎即时渲染的中日英游戏介面状态栏文字卡片，专门缓解普通自然图像超分在模拟器像素 UI 与文字边缘上产生的糊化或振铃。
 - **确定性哈希切分**：所有样本按来源标识或序列键哈希到训练集与验证集，默认按 95% 与 5% 划分，从数据源层面杜绝同一镜头相邻帧跨集合泄漏。
 
+## 合规自研合成游戏场景数据与精确光流监督
+
+在不能使用商业游戏截图/录屏、又需要覆盖赛璐璐硬边、低分辨率重采样、静态 HUD 文字与大幅非刚性肢体的约束下，仓库提供完全自研、零第三方素材的程序化渲染器 [`frameflow/synth_game.py`](../../frameflow/synth_game.py)：
+
+- **渲染内容**：程序化 2D/2.5D 场景（多主题视差背景、透视地砖网格、前景遮挡物）、分段刚体角色骨架（跑步/行走/跳跃/挥砍/冲刺/旋转/待机，含裙摆与发尾摆动）、弹幕粒子，以及使用自研 5×7 点阵字体绘制的静态 HUD；可选 0.5×/0.75×/1× 内部渲染后最近邻或双线性放大，并做 5/6 位色深量化与可选有序抖动模拟低分辨率游戏输出。
+- **精确真值**：每个刚体部件由解析仿射位姿驱动，渲染三元组 `A / GT(t) / B` 时直接给出全分辨率像素单位的精确中点光流 `flow_gt`（与 `backward_warp` 同号约定）、基于部件 ID 缓冲的 `vis_gt` 可见性掩码、静态 `hud_mask`；HUD 区域强制零光流。可见性掩码按目标采样点完整覆盖的四邻像素判定，运动边界处保守排除。
+- **数据与评测**：[`scripts/prepare_synthetic_game_data.py`](../../scripts/prepare_synthetic_game_data.py) 可物化三元组（RGB PNG + `*_gt.npz` + `meta.jsonl` + `manifest.json`）或连续帧 clip（供现有 `SequenceFrameDataset` 读取）；[`frameflow/dataset.py`](../../frameflow/dataset.py) 新增在线生成 `SyntheticGameDataset` 与离线读取 `SyntheticGameFileDataset`；[`scripts/eval_synthetic_game.py`](../../scripts/eval_synthetic_game.py) 输出模型与线性混合的 PSNR、HUD MAD、精确光流 EPE 及对比拼图。
+- **训练接入**：`FrameFlowLoss(w_flow_gt=...)` 在可见区域使用 `flow_gt` 监督 `flow_tq`；`scripts/train.py` 支持 `--synthetic-game` / `--synthetic-game-data` 与 `--flow-gt-weight`，并在验证中记录 `val_flow_epe`。
+- **许可边界**：场景、点阵字体与所有像素均由本仓库代码生成，不引入第三方视频、截图、贴图或字体文件；产物仅作为合成数据与游戏域代理评测集，不宣称等价于真实游戏画面。`data/` 下的生成物保持 gitignore。
+
 ## 游戏画面特性针对性训练损失与增强
 
 游戏画面区别于普通实拍视频的难点在于静态叠加血条与小地图在运动物体前方完全静止。若不针对性处理，光流模型会把背景运动拖曳到前景血条上造成重影撕裂：
