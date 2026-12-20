@@ -40,10 +40,17 @@ class TestFrameFlow(unittest.TestCase):
         self.assertEqual(lite.cfg.name, "GameFI-Lite")
         self.assertEqual(std.param_count(), 775_811)
         self.assertEqual(lite.param_count(), 222_179)
+        self.assertEqual(FrameFlowNet("std_v2").param_count(), 862_698)
+        self.assertEqual(FrameFlowNet("lite_v2").param_count(), 257_562)
+        self.assertFalse(std.cfg.half_refine)
+        self.assertTrue(get_preset("std_v2").half_refine)
+        self.assertEqual(get_preset("std_v2").cost_radius, 5)
+        self.assertEqual(get_preset("lite_v2").cost_radius, 4)
         self.assertEqual(get_preset("standard"), PRESETS["std"])
 
     def test_forward_shapes_and_arbitrary_t(self) -> None:
-        for preset in ("std", "lite"):
+        for preset, flow_hw in (("std", (16, 24)), ("lite", (16, 24)),
+                                ("std_v2", (32, 48)), ("lite_v2", (32, 48))):
             model = FrameFlowNet(preset).eval()
             a = torch.rand(2, 3, 64, 96)
             b = torch.rand(2, 3, 64, 96)
@@ -53,9 +60,9 @@ class TestFrameFlow(unittest.TestCase):
                 out_still = model(a, b, t, k=2, still_test=True)
             self.assertEqual(tuple(out["render"].shape), (2, 3, 64, 96))
             self.assertEqual(tuple(out_still["render"].shape), (2, 3, 64, 96))
-            self.assertEqual(tuple(out["flow_tq"].shape), (2, 4, 16, 24))
-            self.assertEqual(tuple(out["vis_tq"].shape), (2, 3, 16, 24))
-            self.assertEqual(tuple(out["R_t"].shape), (2, 3, 16, 24))
+            self.assertEqual(tuple(out["flow_tq"].shape), (2, 4, *flow_hw))
+            self.assertEqual(tuple(out["vis_tq"].shape), (2, 3, *flow_hw))
+            self.assertEqual(tuple(out["R_t"].shape), (2, 3, *flow_hw))
             self.assertTrue(torch.isfinite(out["render"]).all())
             self.assertGreaterEqual(float(out["render"].min()), 0.0)
             self.assertLessEqual(float(out["render"].max()), 1.0)
@@ -86,7 +93,7 @@ class TestFrameFlow(unittest.TestCase):
 
     def test_export_graph_and_manifest_integrity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            for preset in ("std", "lite"):
+            for preset in ("std", "lite", "std_v2", "lite_v2"):
                 model = FrameFlowNet(preset).eval()
                 out_dir = Path(tmp) / preset
                 info = export_model(model, out_dir, train_step=123)
@@ -95,8 +102,8 @@ class TestFrameFlow(unittest.TestCase):
                 blob_bytes = (out_dir / "model.bin").read_bytes()
 
                 self.assertEqual(len(blob_bytes), info["n_params"] * 2)
-                self.assertEqual(manifest["meta"]["model"], f"GameFI-{preset.capitalize()}")
-                self.assertEqual(graph["meta"]["model"], f"GameFI-{preset.capitalize()}")
+                self.assertEqual(manifest["meta"]["model"], model.cfg.name)
+                self.assertEqual(graph["meta"]["model"], model.cfg.name)
                 self.assertEqual(manifest["meta"]["train_step"], 123)
                 tensors = manifest["tensors"]
 

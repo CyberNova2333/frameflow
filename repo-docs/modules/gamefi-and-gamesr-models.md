@@ -6,7 +6,7 @@ FrameFlow 套件把实时画面增强拆分为两个职责正交的模型家族�
 
 在代码与文档中使用统一的两层命名规范：
 - **套件与运行时名称**：`FrameFlow` 指整个训练框架、紧凑权重格式以及浏览器端统一运行库。
-- **光流插帧模型**：对外模型名称统一为 `GameFI`（分为 `GameFI-Std` 与 `GameFI-Lite`）。为避免破坏已有下游引用，Python 包在初始化模块保留 `GameFINet = FrameFlowNet`、`GameFILoss = FrameFlowLoss` 别名；导出清单内的 `meta.model` 写入 `GameFI-Std` 或 `GameFI-Lite`。
+- **光流插帧模型**：对外模型名称统一为 `GameFI`（分为 `GameFI-Std` 与 `GameFI-Lite`）；另有尚未发布的实验架构 `GameFI-Std-V2`（`std_v2`）与 `GameFI-Lite-V2`（`lite_v2`）。为避免破坏已有下游引用，Python 包在初始化模块保留 `GameFINet = FrameFlowNet`、`GameFILoss = FrameFlowLoss` 别名；导出清单内的 `meta.model` 写入对应模型名。
 - **实时超分模型**：模型名称为 `GameSR`（分为 `GameSR-Std` 与 `GameSR-Lite`，配置别名支持传入 `std` 或 `lite` 自动映射至 `sr_std` 与 `sr_lite`）。
 
 对应源码：[模块导出入口](../../frameflow/__init__.py) 与 [插帧配置](../../frameflow/config.py)。
@@ -17,12 +17,16 @@ FrameFlow 套件把实时画面增强拆分为两个职责正交的模型家族�
 
 | 家族与预设 | 参数量 | `c8` / `c16` / `cc` / `cr` / `cq` 或主干通道 | 搜索半径与采样模式 | `binary16` 权重体积 | 设计取舍 |
 | --- | --- | --- | --- | --- | --- |
-| `GameFI-Std` (`std`) | 775,811 | `36 / 72 / 96 / 48 / 24` | 粗半径 3、细半径 2、`bicubic` 双三次反翘 | ~1.52 MB | 较高容量与更宽运动搜索，适合桌面或旗舰 WebGPU |
-| `GameFI-Lite` (`lite`) | 222,179 | `20 / 40 / 48 / 24 / 16` | 粗半径 2、细半径 1、`bilinear` 双线性反翘 | ~434 KB | 参数与代价体尺寸压缩约七成，主攻 WebGL2 与移动端实时帧率 |
+| `GameFI-Std` (`std`) | 775,811 | `36 / 72 / 96 / 48 / 24` | 粗半径 3（±48px）、细半径 2、1/4 光流、`bicubic` 双三次反翘 | ~1.52 MB | 较高容量与更宽运动搜索，适合桌面或旗舰 WebGPU |
+| `GameFI-Lite` (`lite`) | 222,179 | `20 / 40 / 48 / 24 / 16` | 粗半径 2（±32px）、细半径 1、1/4 光流、`bilinear` 双线性反翘 | ~434 KB | 参数与代价体尺寸压缩约七成，主攻 WebGL2 与移动端实时帧率 |
+| `GameFI-Std-V2` (`std_v2`) | 862,698 | `36 / 72 / 96 / 48 / 24` + 半分辨率细化 `half_ch=32` | 粗半径 5（±80px）、细半径 2、1/2 光流、`bicubic` | ~1.65 MB | 实验架构：更宽运动搜索与半分辨率光流/掩码/残差细化，尚未发布权重 |
+| `GameFI-Lite-V2` (`lite_v2`) | 257,562 | `20 / 40 / 48 / 24 / 16` + 半分辨率细化 `half_ch=16` | 粗半径 4（±64px）、细半径 2、1/2 光流、`bilinear` | ~0.50 MB | 实验架构：默认 `K=1`，面向 WebGL2 宽搜索与半分辨率细化 |
 | `GameSR-Std` (`sr_std`) | ~11,548（源码估算 `ch=16`） | 特征 16 通道 + 2 组双卷积残差对 | 固定 2 倍像素重排残差 | ~22.6 KB | 四层 `RGBA16F` 正好命中单次 MRT 四目标极限，兼顾边缘与成本 |
 | `GameSR-Lite` (`sr_lite`) | ~6,936（源码估算 `ch=12`） | 特征 12 通道 + 2 组双卷积残差对 | 固定 2 倍像素重排残差 | ~13.5 KB | 三层 `RGBA16F` 在高分辨率输出下维持低着色器压力 |
 
-插帧预设数值见 [插帧单测](../../tests/test_frameflow.py) 实测断言（`775_811` 与 `222_179`）；超分预设体积估计见 [超分配置](../../frameflow/sr_config.py) 源码注释，具体导出参数数由导出清单 `n_params` 写入。
+插帧预设数值见 [插帧单测](../../tests/test_frameflow.py) 实测断言（`775_811`、`222_179`、`862_698` 与 `257_562`）；超分预设体积估计见 [超分配置](../../frameflow/sr_config.py) 源码注释，具体导出参数数由导出清单 `n_params` 写入。
+
+**v2 半分辨率细化阶段**：`std_v2`/`lite_v2` 在凸上采样得到 1/4 分辨率 `flow_tq`/`vis_tq` 后，使用 0.5× 下采样原帧与 `HalfRefineNet`（14→`half_ch`→`half_ch`→`half_ch`→7 通道卷积，输出光流与可见性增量）把 `flow_tq`/`vis_tq` 提升到 1/2 分辨率，并将 1/4 残差头改为在 1/2 分辨率计算 `R_t`；渲染阶段直接从 1/2 分辨率采样光流、可见性与残差。导出图仅由现有 `interpolate`（含 0.5× 抗锯齿与 2× 双线性）、`warp`、`blend_weights`、`luma_grad`、`concat` 与 `conv` 组合，因此无需新增运行时算子；旧 `std`/`lite` 预设与检查点保持原状。v2 权重尚未发布；在 480×288 合规合成验证集上，经 `GameFI-Std` 迁移并仅微调 `halfnet` 的 `std_v2` 达到 PSNR 26.47 dB / EPE 0.84 px（原 `std` 26.25 dB / 0.95 px），电影验证集 31.85 dB（原 31.95 dB）；`lite_v2` 收益尚不稳定，保持实验状态。
 
 ## GameFI 与 GameSR 的前向算子数据流
 
@@ -34,6 +38,7 @@ flowchart TB
         DS --> CS["粗估光流与遮挡估计<br/>Luma SAD Cost Volume -> flow16, conf, gate"]
         CS --> FN["精细残差迭代 k 次与光流反向翘曲<br/>FineNet + backward_warp"]
         FN --> UP["时间相位 FiLM 调制与凸权重 2x 上采样<br/>FilmHead(t) + convex_upsample_2x"]
+        UP --> HF["v2 可选：半分辨率光流/可见性细化<br/>HalfRefineNet(0.5x frames) -> 1/2 flow/vis"]
     end
     subgraph SR["GameSR-2x 空间超分网络"]
         direction TB

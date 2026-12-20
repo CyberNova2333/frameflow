@@ -52,22 +52,30 @@ test('runtime loader parses and compiles real exported Std and Lite graphs', () 
         '-c',
         `import sys; sys.path.insert(0,'.'); from frameflow import FrameFlowNet, export_model; ` +
         `export_model(FrameFlowNet('std'), '${tmp}/std', 10); ` +
-        `export_model(FrameFlowNet('lite'), '${tmp}/lite', 20)`,
+        `export_model(FrameFlowNet('lite'), '${tmp}/lite', 20); ` +
+        `export_model(FrameFlowNet('std_v2'), '${tmp}/std_v2', 30); ` +
+        `export_model(FrameFlowNet('lite_v2'), '${tmp}/lite_v2', 40)`,
       ]);
     }
-    for (const preset of ['std', 'lite']) {
+    const expectedNames = { std: 'GameFI-Std', lite: 'GameFI-Lite', std_v2: 'GameFI-Std-V2', lite_v2: 'GameFI-Lite-V2' };
+    for (const preset of ['std', 'lite', 'std_v2', 'lite_v2']) {
       const dir = path.join(tmp, preset);
       const graph = fs.readFileSync(path.join(dir, 'graph.json'), 'utf8');
       const man = fs.readFileSync(path.join(dir, 'model.json'), 'utf8');
       const bin = fs.readFileSync(path.join(dir, 'model.bin'));
       const model = parseModel(graph, man, bin);
       assert.equal(model.info().formatVersion, 1);
-      assert.equal(model.info().name, preset === 'std' ? 'GameFI-Std' : 'GameFI-Lite');
+      assert.equal(model.info().name, expectedNames[preset]);
 
       const plan = compilePlan(model, 480, 288, 1);
       assert.ok(plan.pairSteps.length > 20);
       assert.ok(plan.midSteps.length > 10);
       assert.ok(plan.finalIds.flow_tq && plan.finalIds.vis_tq && plan.finalIds.R_t);
+      const flowMeta = plan.tensorMeta.get(plan.finalIds.flow_tq);
+      const expectedFlow = preset.endsWith('_v2') ? { c: 4, h: 144, w: 240 } : { c: 4, h: 72, w: 120 };
+      assert.deepEqual(flowMeta, expectedFlow);
+      assert.deepEqual(plan.tensorMeta.get(plan.finalIds.vis_tq), { ...expectedFlow, c: 3 });
+      assert.deepEqual(plan.tensorMeta.get(plan.finalIds.R_t), { ...expectedFlow, c: 3 });
 
       const gVec = evalFilmMlp(model, ['film.film.0.weight', 'film.film.0.bias', 'film.film.2.weight', 'film.film.2.bias'], 0.5);
       assert.equal(gVec.length, model.meta.cfg.cr * 2);

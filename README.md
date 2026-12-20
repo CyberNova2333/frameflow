@@ -48,6 +48,8 @@ flowchart LR
 |---|---|---|---:|---:|---|
 | 插帧 (`interp`) | `std` | `GameFI-Std` | 775,811 | ~1.52 MB | 桌面核显/独显 WebGPU、旗舰移动 WebGPU |
 | 插帧 (`interp`) | `lite` | `GameFI-Lite` | 222,179 | ~434 KB | WebGL2 全浏览器兜底、中端移动端、PSP `1x/2x` |
+| 插帧 (`interp`, 实验) | `std_v2` | `GameFI-Std-V2` | 862,698 | ~1.65 MB | 更宽搜索（±80px）+ 1/2 分辨率光流细化，尚未发布权重 |
+| 插帧 (`interp`, 实验) | `lite_v2` | `GameFI-Lite-V2` | 257,562 | ~0.50 MB | 更宽搜索（±64px）+ 1/2 分辨率细化、默认 `K=1`，尚未发布权重 |
 | 超分 (`sr`, 2×) | `sr_std` | `GameSR-Std` | 11,548 | ~22.6 KB | 高画质 2× 去锯齿与轮廓锐化，可单开或接在 GameFI 之后 |
 | 超分 (`sr`, 2×) | `sr_lite` | `GameSR-Lite` | 6,936 | ~13.5 KB | 超轻量 2× 超分（WebGPU / WebGL2 高帧率推荐） |
 
@@ -179,6 +181,8 @@ make publish-github RELEASE_TAG=weights-v0.1.0
 ```
 
 详细参数与 Release 产物清单见 [**`docs/TRAINING.md`**](docs/TRAINING.md)。
+
+> **实验性 v2 配方（不发布权重）**：`make data-synth-game-v2` 生成 480×288 合成三元组后，`make train-v2-std` 从已训练的 `GameFI-Std` 迁移权重并仅微调 1/2 分辨率细化头（电影样本 KD 锚定 + 合成 GT 流监督）。2026-12-20 在 480×288 合成验证集上：`GameFI-Std-V2` PSNR 26.47 dB（原 `GameFI-Std` 26.25 dB，线性混合 25.20 dB），精确流 EPE 0.84 px（原 0.95 px），HUD MAD 1.13/255；电影验证集 PSNR 31.85 dB（原 31.95 dB）。`lite_v2` 仍属实验，暂未获得稳定收益。
 
 ## 许可证与附加条款
 

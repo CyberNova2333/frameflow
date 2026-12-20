@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from frameflow.config import get_preset
 from frameflow.dataset import (
+    OptionalFlowGTDataset,
     SequenceFrameDataset,
     SyntheticGameDataset,
     SyntheticGameFileDataset,
@@ -79,11 +80,9 @@ def run_validation(
             flow_gt = flow_gt.to(device, non_blocking=True).float()
             vis_gt = vis_gt.to(device, non_blocking=True).float() if vis_gt is not None else None
 
-        with torch.amp.autocast(
-            device_type=device.type,
-            dtype=amp_dtype,
-            enabled=(amp_dtype is not None and device.type == "cuda"),
-        ):
+        # Validation runs in fp32 (no autocast): bf16 rounding visibly shifts HUD MAD
+        # and slightly perturbs PSNR, which made cross-checkpoint comparisons inconsistent.
+        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=False):
             out = model(a, b, t)
             pred = out["render"].float()
 
@@ -131,7 +130,7 @@ def run_validation(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--preset", default="std", choices=["std", "standard", "lite"])
+    ap.add_argument("--preset", default="std", choices=["std", "standard", "lite", "std_v2", "lite_v2"])
     ap.add_argument("--out", default="checkpoints/std")
     ap.add_argument("--data", nargs="*", default=[], help="One or more clip directories")
     ap.add_argument("--data-weights", nargs="*", type=float, default=[], help="Optional sampling weights matching --data")
@@ -141,12 +140,30 @@ def main() -> None:
                     help="Use on-the-fly procedural game-scene dataset with exact flow GT")
     ap.add_argument("--synthetic-game-data", default=None,
                     help="Directory produced by scripts/prepare_synthetic_game_data.py (triplets mode)")
+    ap.add_argument("--synthetic-val-data", default=None,
+                    help="Optional separate synthetic data root for validation (defaults to --synthetic-game-data)")
     ap.add_argument("--synth-width", type=int, default=480)
     ap.add_argument("--synth-height", type=int, default=288)
     ap.add_argument("--synth-seed", type=int, default=20261220)
     ap.add_argument("--flow-gt-weight", type=float, default=0.0,
                     help="Weight for exact GT flow loss (synthetic game data)")
+    ap.add_argument("--synthetic-weight", type=float, default=0.5,
+                    help="Sampling weight of synthetic data when mixed with --data clips")
+    ap.add_argument("--hud-flow-weight", type=float, default=0.5,
+                    help="Weight of zero-flow penalty on the HUD mask inside the HUD loss")
+    ap.add_argument("--hud-weight", type=float, default=0.5,
+                    help="Overall weight of the HUD fidelity/static loss")
+    ap.add_argument("--kd-flow-weight", type=float, default=0.08,
+                    help="Teacher distillation weight on flow/vis (when --teacher is set)")
+    ap.add_argument("--kd-render-weight", type=float, default=0.3,
+                    help="Teacher distillation weight on rendered pixels (when --teacher is set)")
+    ap.add_argument("--kd-unlabeled-only", action="store_true",
+                    help="Apply teacher distillation only to samples without flow GT (movie clips)")
     ap.add_argument("--teacher", default=None, help="Path to GameFI-Std checkpoint (.pt) for distillation")
+    ap.add_argument("--init-from", default=None,
+                    help="Initialize weights by transferring shape-compatible tensors from another GameFI checkpoint (e.g. std -> std_v2)")
+    ap.add_argument("--freeze-except", nargs="*", default=None,
+                    help="Freeze all parameters except modules whose names start with one of these prefixes (e.g. halfnet refine)")
     ap.add_argument("--resume", default=None, help="Explicit checkpoint path to resume from")
     ap.add_argument("--auto-resume", action="store_true", help="Automatically resume from <out>/latest.pt if present")
     ap.add_argument("--steps", type=int, default=100000)
@@ -170,6 +187,68 @@ def main() -> None:
 
     cfg = get_preset(args.preset)
     model = FrameFlowNet(cfg).to(device)
+    if args.init_from:
+        ck_init = torch.load(args.init_from, map_location="cpu", weights_only=False)
+        src_preset = ck_init.get("preset", "std")
+        src_cfg = get_preset(src_preset)
+        src_state = ck_init.get("ema", ck_init.get("model"))
+        src_state = {k: v for k, v in src_state.items()}
+        tgt_sd = model.state_dict()
+        copied = remapped = skipped = 0
+
+        def _copy_cost_channels(key: str, old_r: int, new_r: int, old_in: int, new_in: int) -> bool:
+            nonlocal remapped
+            w = src_state[key]
+            if key.endswith(".bias"):
+                return False
+            old_n, new_n = (2 * old_r + 1) ** 2, (2 * new_r + 1) ** 2
+            prefix = new_in - new_n
+            if w.shape[0] != tgt_sd[key].shape[0] or w.shape[1] != old_in or tgt_sd[key].shape[1] != new_in:
+                return False
+            tgt = tgt_sd[key]
+            tgt[:, :prefix].copy_(w[:, :prefix])
+            for dy in range(-old_r, old_r + 1):
+                for dx in range(-old_r, old_r + 1):
+                    oi = prefix + (dy + old_r) * (2 * old_r + 1) + (dx + old_r)
+                    ni = prefix + (dy + new_r) * (2 * new_r + 1) + (dx + new_r)
+                    tgt[:, ni].copy_(w[:, oi])
+            remapped += 1
+            return True
+
+        for k, v in src_state.items():
+            if k not in tgt_sd:
+                skipped += 1
+                continue
+            if tgt_sd[k].shape == v.shape:
+                tgt_sd[k].copy_(v)
+                copied += 1
+            elif k == "coarse.c1.0.weight":
+                ok = _copy_cost_channels(k, src_cfg.cost_radius, cfg.cost_radius, src_cfg.coarse_in_ch, cfg.coarse_in_ch)
+                if not ok:
+                    skipped += 1
+            elif k == "fine.r1.0.weight":
+                ok = _copy_cost_channels(k, src_cfg.fine_cost_radius, cfg.fine_cost_radius, src_cfg.fine_in_ch, cfg.fine_in_ch)
+                if not ok:
+                    skipped += 1
+            else:
+                skipped += 1
+                print(f"[train] init-from: skipped {k} (shape {tuple(v.shape)} vs {tuple(tgt_sd[k].shape)})")
+        model.load_state_dict(tgt_sd)
+        print(f"[train] init-from {args.init_from} ({src_cfg.name}): copied={copied} remapped={remapped} skipped={skipped}")
+    if args.freeze_except is not None:
+        prefixes = tuple(args.freeze_except)
+        trainable = 0
+        frozen = 0
+        for name, param in model.named_parameters():
+            keep = bool(prefixes) and name.startswith(prefixes)
+            param.requires_grad_(keep)
+            if keep:
+                trainable += param.numel()
+            else:
+                frozen += param.numel()
+        if trainable == 0:
+            raise ValueError(f"--freeze-except {args.freeze_except!r} matched no parameters")
+        print(f"[train] Freeze-except {list(prefixes)}: trainable={trainable:,} frozen={frozen:,}")
     ema = copy.deepcopy(model).eval()
     for p in ema.parameters():
         p.requires_grad_(False)
@@ -185,19 +264,8 @@ def main() -> None:
         print(f"[train] Loaded frozen teacher ({t_cfg.name}, {teacher.param_count():,} params) from {args.teacher}")
 
     epoch_samples = max(args.batch * 256, 4096)
-    if args.synthetic_game_data:
-        ds = SyntheticGameFileDataset(args.synthetic_game_data, split="train")
-        print(f"[train] Using SyntheticGameFileDataset ({len(ds)} samples) from {args.synthetic_game_data}")
-    elif args.synthetic_game:
-        ds = SyntheticGameDataset(
-            length=epoch_samples, width=args.synth_width, height=args.synth_height,
-            seed=args.synth_seed, split="train", hud=True, quantize=True,
-        )
-        print(f"[train] Using SyntheticGameDataset ({args.synth_width}x{args.synth_height}, seed={args.synth_seed})")
-    elif args.synthetic or not args.data:
-        ds = SyntheticSmokeDataset(length=epoch_samples, crop_size=args.crop, hud_prob=args.hud_prob)
-        print(f"[train] Using SyntheticSmokeDataset (crop={args.crop}, hud_prob={args.hud_prob})")
-    else:
+
+    def build_movie_dataset():
         exts = {".png", ".jpg", ".jpeg", ".webp"}
         valid_pairs = []
         for idx_d, d in enumerate(args.data):
@@ -217,11 +285,63 @@ def main() -> None:
                 SequenceFrameDataset([r], crop_size=args.crop, hud_prob=args.hud_prob, samples_per_epoch=epoch_samples)
                 for r in valid_roots
             ]
-            ds = WeightedMixDataset(sub_ds, valid_weights, samples_per_epoch=epoch_samples)
+            movie = WeightedMixDataset(sub_ds, valid_weights, samples_per_epoch=epoch_samples)
             print(f"[train] WeightedMixDataset: {[(str(r), len(s.clips), w) for r, s, w in zip(valid_roots, sub_ds, valid_weights)]}")
+            return movie
+        movie = SequenceFrameDataset(valid_roots, crop_size=args.crop, hud_prob=args.hud_prob, samples_per_epoch=epoch_samples)
+        print(f"[train] Loaded {len(movie.clips)} clips ({len(movie.index)} base frames) from {[str(r) for r in valid_roots]}")
+        return movie
+
+    movie_ds = build_movie_dataset() if (args.data and (args.synthetic_game_data or args.synthetic_game)) else None
+    if args.synthetic_game_data:
+        synth_ds = SyntheticGameFileDataset(
+            args.synthetic_game_data, split="train",
+            crop_size=(args.crop if movie_ds is not None else None),
+        )
+        if movie_ds is not None:
+            rec0 = synth_ds.records[0]
+            if int(rec0["width"]) < args.crop or int(rec0["height"]) < args.crop:
+                raise ValueError(
+                    f"Mixed training requires synthetic frames at least {args.crop}x{args.crop}; "
+                    f"found {rec0['width']}x{rec0['height']}. Regenerate synthetic data at a "
+                    f"higher resolution or lower --crop."
+                )
+            w_syn = min(1.0, max(0.0, args.synthetic_weight))
+            ds = WeightedMixDataset(
+                [synth_ds, OptionalFlowGTDataset(movie_ds)], [w_syn, 1.0 - w_syn],
+                samples_per_epoch=epoch_samples,
+            )
+            print(f"[train] Mixing SyntheticGameFileDataset ({len(synth_ds)} samples, random {args.crop}x{args.crop} crops, "
+                  f"weight={w_syn:.2f}) with movie clips (weight={1.0 - w_syn:.2f})")
         else:
-            ds = SequenceFrameDataset(valid_roots, crop_size=args.crop, hud_prob=args.hud_prob, samples_per_epoch=epoch_samples)
-            print(f"[train] Loaded {len(ds.clips)} clips ({len(ds.index)} base frames) from {[str(r) for r in valid_roots]}")
+            ds = synth_ds
+            print(f"[train] Using SyntheticGameFileDataset ({len(ds)} samples) from {args.synthetic_game_data}")
+    elif args.synthetic_game:
+        synth_ds = SyntheticGameDataset(
+            length=epoch_samples, width=args.synth_width, height=args.synth_height,
+            seed=args.synth_seed, split="train", hud=True, quantize=True,
+        )
+        if movie_ds is not None:
+            if (args.synth_width, args.synth_height) != (args.crop, args.crop):
+                raise ValueError(
+                    f"Mixed training requires --synth-width/--synth-height equal to --crop "
+                    f"({args.crop}x{args.crop}); got {args.synth_width}x{args.synth_height}."
+                )
+            w_syn = min(1.0, max(0.0, args.synthetic_weight))
+            ds = WeightedMixDataset(
+                [synth_ds, OptionalFlowGTDataset(movie_ds)], [w_syn, 1.0 - w_syn],
+                samples_per_epoch=epoch_samples,
+            )
+            print(f"[train] Mixing on-the-fly SyntheticGameDataset (weight={w_syn:.2f}) "
+                  f"with movie clips (weight={1.0 - w_syn:.2f})")
+        else:
+            ds = synth_ds
+            print(f"[train] Using SyntheticGameDataset ({args.synth_width}x{args.synth_height}, seed={args.synth_seed})")
+    elif args.synthetic or not args.data:
+        ds = SyntheticSmokeDataset(length=epoch_samples, crop_size=args.crop, hud_prob=args.hud_prob)
+        print(f"[train] Using SyntheticSmokeDataset (crop={args.crop}, hud_prob={args.hud_prob})")
+    else:
+        ds = build_movie_dataset()
 
     dl = DataLoader(
         ds,
@@ -236,12 +356,13 @@ def main() -> None:
 
     val_loader = None
     if args.synthetic_game_data:
+        val_root = args.synthetic_val_data or args.synthetic_game_data
         try:
-            vds = SyntheticGameFileDataset(args.synthetic_game_data, split="val")
+            vds = SyntheticGameFileDataset(val_root, split="val")
             val_loader = DataLoader(vds, batch_size=min(8, args.batch), shuffle=False, num_workers=min(2, args.workers))
-            print(f"[train] Validation enabled: {len(vds)} synthetic game triplets from {Path(args.synthetic_game_data) / 'val'}")
+            print(f"[train] Validation enabled: {len(vds)} synthetic game triplets from {Path(val_root) / 'val'}")
         except FileNotFoundError:
-            print(f"[train] Synthetic game validation split not found under {args.synthetic_game_data}")
+            print(f"[train] Synthetic game validation split not found under {val_root}")
     elif args.synthetic_game:
         vds = SyntheticGameDataset(
             length=args.val_samples, width=args.synth_width, height=args.synth_height,
@@ -256,7 +377,10 @@ def main() -> None:
             val_loader = DataLoader(vds, batch_size=min(8, args.batch), shuffle=False, num_workers=min(2, args.workers))
             print(f"[train] Validation enabled: {len(vds)} deterministic triplets from {[str(r) for r in val_roots]}")
 
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4, betas=(0.9, 0.99))
+    opt = torch.optim.AdamW(
+        [p for p in model.parameters() if p.requires_grad],
+        lr=args.lr, weight_decay=1e-4, betas=(0.9, 0.99),
+    )
     warmup_steps = min(1000, max(20, args.steps // 20))
 
     def lr_lambda(step_idx: int) -> float:
@@ -266,7 +390,10 @@ def main() -> None:
         return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
-    criterion = FrameFlowLoss(w_flow_gt=args.flow_gt_weight).to(device)
+    criterion = FrameFlowLoss(w_flow_gt=args.flow_gt_weight, w_hud=args.hud_weight,
+                              hud_flow_weight=args.hud_flow_weight,
+                              w_kd_flow=args.kd_flow_weight, w_kd_render=args.kd_render_weight,
+                              kd_unlabeled_only=args.kd_unlabeled_only).to(device)
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)

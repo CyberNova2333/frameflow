@@ -22,6 +22,14 @@ def build_graph_json(cfg: ModelConfig) -> dict:
     ops: list[dict] = [
         {"in": ["A"], "out": ["aq"], "scale": 0.25, "mode": "bilinear", "align_corners": False, "antialias": True, "op": "interpolate"},
         {"in": ["B"], "out": ["bq"], "scale": 0.25, "mode": "bilinear", "align_corners": False, "antialias": True, "op": "interpolate"},
+        *(
+            [
+                {"in": ["A"], "out": ["ah"], "scale": 0.5, "mode": "bilinear", "align_corners": False, "antialias": True, "op": "interpolate"},
+                {"in": ["B"], "out": ["bh"], "scale": 0.5, "mode": "bilinear", "align_corners": False, "antialias": True, "op": "interpolate"},
+            ]
+            if cfg.half_refine
+            else []
+        ),
         # Encoder A
         {"in": ["aq"], "out": ["a_e1"], "w": ["enc.e1.0.weight", "enc.e1.0.bias", "enc.e1.1.weight"], "stride": 2, "op": "conv"},
         {"in": ["a_e1"], "out": ["a_e2"], "w": ["enc.e2.0.weight", "enc.e2.0.bias", "enc.e2.1.weight"], "stride": 1, "op": "conv"},
@@ -117,12 +125,41 @@ def build_graph_json(cfg: ModelConfig) -> dict:
         {"in": ["h", "ft_vt"], "out": ["up7"], "w": ["up.w.weight", "up.w.bias"], "op": "convex_upsample"},
         {"in": ["up7"], "out": ["flow_tq"], "a": 0, "b": 4, "output": True, "op": "slice"},
         {"in": ["up7"], "out": ["vis_tq"], "a": 4, "b": 7, "output": True, "op": "slice"},
-        # Quarter-res residual refine head
-        {"in": ["flow_tq"], "out": ["flow_tq4"], "factor": 0.25, "cond": "use_refine", "op": "scale"},
+        *(
+            [
+                # Half-resolution flow/visibility refinement stage
+                {"in": ["flow_tq"], "out": ["flow_th"], "scale": 2, "mode": "bilinear", "align_corners": False, "op": "interpolate"},
+                {"in": ["vis_tq"], "out": ["vis_th"], "scale": 2, "mode": "bilinear", "align_corners": False, "op": "interpolate"},
+                {"in": ["flow_th"], "out": ["flow_ths"], "factor": 0.5, "op": "scale"},
+                {"in": ["flow_ths"], "out": ["fthf"], "a": 0, "b": 2, "op": "slice"},
+                {"in": ["flow_ths"], "out": ["fthb"], "a": 2, "b": 4, "op": "slice"},
+                {"in": ["ah", "fthf"], "out": ["rwa_h"], "op": "warp"},
+                {"in": ["bh", "fthb"], "out": ["rwb_h"], "op": "warp"},
+                {"in": ["vis_th"], "out": ["bwAh", "bwBh"], "op": "blend_weights"},
+                {"in": ["rwa_h", "bwAh"], "out": ["bt1h"], "op": "mul"},
+                {"in": ["rwb_h", "bwBh"], "out": ["bt2h"], "op": "mul"},
+                {"in": ["bt1h", "bt2h"], "out": ["blend_h"], "op": "add"},
+                {"in": ["flow_th"], "out": ["flow_th05"], "factor": 0.05, "op": "scale"},
+                {"in": ["blend_h"], "out": ["lg_h"], "op": "luma_grad"},
+                {"in": ["rwa_h", "rwb_h", "vis_th", "flow_th05", "lg_h"], "out": ["rx_h"], "axis": 1, "op": "concat"},
+                {"in": ["rx_h"], "out": ["hh1"], "w": ["halfnet.r1.0.weight", "halfnet.r1.0.bias", "halfnet.r1.1.weight"], "stride": 1, "op": "conv"},
+                {"in": ["hh1"], "out": ["hh2"], "w": ["halfnet.r2.0.weight", "halfnet.r2.0.bias", "halfnet.r2.1.weight"], "stride": 1, "op": "conv"},
+                {"in": ["hh2"], "out": ["hh3"], "w": ["halfnet.r3.0.weight", "halfnet.r3.0.bias", "halfnet.r3.1.weight"], "stride": 1, "op": "conv"},
+                {"in": ["hh3"], "out": ["dh"], "w": ["halfnet.out.weight", "halfnet.out.bias"], "op": "conv2d"},
+                {"in": ["dh"], "out": ["dh04"], "a": 0, "b": 4, "op": "slice"},
+                {"in": ["flow_th", "dh04"], "out": ["flow_tq"], "output": True, "op": "add"},
+                {"in": ["dh"], "out": ["dh47"], "a": 4, "b": 7, "op": "slice"},
+                {"in": ["vis_th", "dh47"], "out": ["vis_tq"], "output": True, "op": "add"},
+            ]
+            if cfg.half_refine
+            else []
+        ),
+        # Residual refine head (quarter-res legacy or half-res v2)
+        {"in": ["flow_tq"], "out": ["flow_tq4"], "factor": (0.5 if cfg.half_refine else 0.25), "cond": "use_refine", "op": "scale"},
         {"in": ["flow_tq4"], "out": ["ftq4f"], "a": 0, "b": 2, "cond": "use_refine", "op": "slice"},
         {"in": ["flow_tq4"], "out": ["ftq4b"], "a": 2, "b": 4, "cond": "use_refine", "op": "slice"},
-        {"in": ["aq", "ftq4f"], "out": ["rwa"], "cond": "use_refine", "op": "warp"},
-        {"in": ["bq", "ftq4b"], "out": ["rwb"], "cond": "use_refine", "op": "warp"},
+        {"in": [("ah" if cfg.half_refine else "aq"), "ftq4f"], "out": ["rwa"], "cond": "use_refine", "op": "warp"},
+        {"in": [("bh" if cfg.half_refine else "bq"), "ftq4b"], "out": ["rwb"], "cond": "use_refine", "op": "warp"},
         {"in": ["vis_tq"], "out": ["bwA", "bwB"], "cond": "use_refine", "op": "blend_weights"},
         {"in": ["rwa", "bwA"], "out": ["bt1"], "cond": "use_refine", "op": "mul"},
         {"in": ["rwb", "bwB"], "out": ["bt2"], "cond": "use_refine", "op": "mul"},

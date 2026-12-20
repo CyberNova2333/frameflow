@@ -29,7 +29,7 @@ from PIL import Image, ImageDraw
 Affine = np.ndarray
 PoseFn = Callable[[float], Affine]
 
-GENERATOR_VERSION = "synth-game-v1"
+GENERATOR_VERSION = "synth-game-v2"
 
 
 # --------------------------------------------------------------------------------------
@@ -335,7 +335,9 @@ class _CharacterRig:
             "idle": self.rng.uniform(0.25, 0.55),
             "spin": self.rng.uniform(0.9, 1.5),
         }.get(action, 1.6)
-        return float(base * m)
+        # Keep gait/action oscillations below ~0.3 cycles per frame interval to avoid
+        # temporal aliasing (GT must remain a smooth in-between of A and B).
+        return float(min(base * m, 0.30 / max(self.duration, 1e-4)))
 
     def _pick_velocity(self, action: str) -> float:
         # direction is +1/-1 in local screen x; multiplied by motion scale later
@@ -721,6 +723,7 @@ class ProceduralGameScene:
         self._build_camera(m)
         self.gradients: list[GradientLayer] = []
         self.parts: list[RigidPart] = []
+        self.rig_freqs: list[float] = []
         self._pid = 1
         self._build_environment()
         self._build_entities(w, h, u, m)
@@ -740,11 +743,17 @@ class ProceduralGameScene:
         self.pan_vx = float(rng.uniform(-0.18, 0.18) * w * m)
         self.pan_vy = float(rng.uniform(-0.05, 0.05) * h * m)
         self.zoom_amp = float(rng.uniform(0.0, 0.055) * min(2.5, m))
-        self.zoom_freq = float(rng.uniform(0.5, 1.6) * m)
         self.rot_amp = float(rng.uniform(0.0, 0.015) * min(2.5, m))
-        self.rot_freq = float(rng.uniform(0.4, 1.2) * m)
         self.shake_amp = float(rng.uniform(0.0, 0.006) * min(3.0, m)) * action_bias
-        self.shake_freq = float(rng.uniform(3.0, 7.0) * m)
+        # Oscillation frequencies scale sub-linearly with motion_scale and are capped
+        # at 0.30 cycles per frame interval; otherwise large motion_scale values would
+        # alias (A and B near same phase while GT is at another) and GT would no longer
+        # be an in-between frame. Amplitude scaling still produces large pixel motion.
+        max_f = 0.30 / max(self.duration, 1e-4)
+        freq_m = min(m, 2.0)
+        self.zoom_freq = float(min(rng.uniform(0.5, 1.6) * freq_m, max_f))
+        self.rot_freq = float(min(rng.uniform(0.4, 1.2) * freq_m, max_f))
+        self.shake_freq = float(min(rng.uniform(3.0, 7.0) * freq_m, max_f))
         self._cam_params = dict(
             pan_vx=self.pan_vx, pan_vy=self.pan_vy,
             zoom_amp=self.zoom_amp, zoom_freq=self.zoom_freq, zoom_phase=float(rng.uniform(0, 2 * math.pi)),
@@ -973,7 +982,9 @@ class ProceduralGameScene:
         # Camera shake stronger for impactful actions
         if action in ("slash", "dash", "jump"):
             self._cam_params["shake_amp"] *= 1.8
-            self._cam_params["shake_freq"] *= 1.2
+            self._cam_params["shake_freq"] = min(
+                self._cam_params["shake_freq"] * 1.2, 0.30 / max(self.duration, 1e-4)
+            )
 
         # --- back particles (behind characters)
         self._add_particles(w, h, u, motion, z_layer="back", count=int(rng.integers(0, 4)))
@@ -1014,6 +1025,7 @@ class ProceduralGameScene:
                 phase=float(rng.uniform(0.0, 2.0 * math.pi)),
             )
             rig.width_ref = float(w)
+            self.rig_freqs.append(rig.freq)
             # Clamp travel so clips stay on screen
             max_v = 0.75 * w / max(self.duration, 1e-4)
             rig.vx = float(np.clip(rig.vx, -max_v, max_v))

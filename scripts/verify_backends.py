@@ -51,7 +51,7 @@ def init_nontrivial(model: FrameFlowNet, seed: int) -> None:
     torch.manual_seed(seed)
     with torch.no_grad():
         for name, p in model.named_parameters():
-            if any(k in name for k in ("coarse.head", "fine.out", "film.out", "refine.q4")):
+            if any(k in name for k in ("coarse.head", "fine.out", "film.out", "refine.q4", "halfnet.out")):
                 torch.nn.init.normal_(p, mean=0.0, std=0.02 if p.ndim >= 2 else 0.01)
 
 
@@ -77,7 +77,7 @@ def main() -> None:
     b_t = load_bgr_tensor(frame_b)
 
     jobs = []
-    for idx, preset in enumerate(["std", "lite"]):
+    for idx, preset in enumerate(["std", "lite", "std_v2", "lite_v2"]):
         model = FrameFlowNet(preset).eval()
         init_nontrivial(model, seed=100 + idx)
         exp_dir = out_dir / preset

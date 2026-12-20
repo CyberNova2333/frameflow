@@ -94,6 +94,11 @@ class FrameFlowLoss(nn.Module):
         w_kd_flow: float = 0.08,
         w_kd_render: float = 0.3,
         w_flow_gt: float = 0.0,
+        hud_flow_weight: float = 0.5,
+        flow_gt_coarse_factor: float = 0.5,
+        flow_gt_fine_factor: float = 0.5,
+        flow_gt_pre_factor: float = 0.25,
+        kd_unlabeled_only: bool = False,
     ) -> None:
         super().__init__()
         self.w_l1 = w_l1
@@ -107,6 +112,11 @@ class FrameFlowLoss(nn.Module):
         self.w_kd_flow = w_kd_flow
         self.w_kd_render = w_kd_render
         self.w_flow_gt = w_flow_gt
+        self.hud_flow_weight = hud_flow_weight
+        self.flow_gt_coarse_factor = flow_gt_coarse_factor
+        self.flow_gt_fine_factor = flow_gt_fine_factor
+        self.flow_gt_pre_factor = flow_gt_pre_factor
+        self.kd_unlabeled_only = kd_unlabeled_only
 
     def forward(
         self,
@@ -127,14 +137,15 @@ class FrameFlowLoss(nn.Module):
         l_lap = laplacian_loss(pred, gt_f)
         l_cen = census_loss(pred, gt_f)
 
-        # Pre-residual warped blend loss at quarter-res (keeps optical flow honest)
+        # Pre-residual warped blend loss at the model flow resolution (keeps optical flow honest)
         flow_tq = out["flow_tq"].float()
         vis_tq = out["vis_tq"].float()
+        flow_scale = flow_tq.shape[-1] / float(gt_f.shape[-1])
         aq = F.interpolate(a.float(), size=flow_tq.shape[-2:], mode="bilinear", align_corners=False, antialias=True)
         bq = F.interpolate(b.float(), size=flow_tq.shape[-2:], mode="bilinear", align_corners=False, antialias=True)
         gtq = F.interpolate(gt_f, size=flow_tq.shape[-2:], mode="bilinear", align_corners=False, antialias=True)
-        wa_q = backward_warp(aq, flow_tq[:, 0:2] * 0.25, mode="bilinear")
-        wb_q = backward_warp(bq, flow_tq[:, 2:4] * 0.25, mode="bilinear")
+        wa_q = backward_warp(aq, flow_tq[:, 0:2] * flow_scale, mode="bilinear")
+        wb_q = backward_warp(bq, flow_tq[:, 2:4] * flow_scale, mode="bilinear")
         bw_a, bw_b = blend_weights(vis_tq)
         blend_q = wa_q * bw_a + wb_q * bw_b
         l_warp = charbonnier(blend_q - gtq).mean()
@@ -176,19 +187,44 @@ class FrameFlowLoss(nn.Module):
             "res": float(l_res.detach()),
         }
 
-        # Exact synthetic/ground-truth flow supervision (optional; full-res px units)
+        # Exact synthetic/ground-truth flow supervision (optional; full-res px units).
+        # Applied at every flow scale so the correlation pyramid / fine / refinement heads
+        # all receive direct motion supervision instead of waiting for photometric gradients.
         if flow_gt is not None and self.w_flow_gt > 0:
-            hq, wq = flow_tq.shape[-2:]
-            target = F.interpolate(flow_gt.float(), size=(hq, wq), mode="area")
-            if vis_gt is not None:
-                vq = F.interpolate(vis_gt.float(), size=(hq, wq), mode="area").clamp(0.0, 1.0)
-                weight = torch.cat([vq[:, 0:1].expand(-1, 2, -1, -1), vq[:, 1:2].expand(-1, 2, -1, -1)], dim=1)
-            else:
-                weight = torch.ones_like(flow_tq)
-            denom = weight.sum()
-            l_flow_gt = (charbonnier(flow_tq - target) * weight).sum() / (denom + 1e-6) if float(denom) > 0 else pred.new_zeros(())
+            def _gt_flow_loss(pred_flow: torch.Tensor, fgt: torch.Tensor) -> torch.Tensor:
+                hq, wq = pred_flow.shape[-2:]
+                target = F.interpolate(fgt.float(), size=(hq, wq), mode="area")
+                if vis_gt is not None:
+                    vq = F.interpolate(vis_gt.float(), size=(hq, wq), mode="area").clamp(0.0, 1.0)
+                    weight = torch.cat([vq[:, 0:1].expand(-1, 2, -1, -1), vq[:, 1:2].expand(-1, 2, -1, -1)], dim=1)
+                else:
+                    weight = torch.ones_like(pred_flow)
+                denom = weight.sum()
+                if float(denom) <= 0:
+                    return pred.new_zeros(())
+                return (charbonnier(pred_flow - target) * weight).sum() / (denom + 1e-6)
+
+            l_flow_gt = _gt_flow_loss(flow_tq, flow_gt)
             total = total + self.w_flow_gt * l_flow_gt
             metrics["flow_gt"] = float(l_flow_gt.detach())
+            # coarse_flow / flow store the t-independent A->B displacement; scale to time t
+            # before matching the GT flow at t (channels 0:2 scale by 2t, 2:4 by 2(1-t)).
+            def _to_time_t(f: torch.Tensor) -> torch.Tensor:
+                tt = t.float().view(-1, 1, 1, 1)
+                return torch.cat([f[:, 0:2] * (2.0 * tt), f[:, 2:4] * (2.0 * (1.0 - tt))], dim=1)
+
+            if self.flow_gt_coarse_factor > 0 and "coarse_flow" in out:
+                l_fc = _gt_flow_loss(_to_time_t(out["coarse_flow"].float()), flow_gt)
+                total = total + self.w_flow_gt * self.flow_gt_coarse_factor * l_fc
+                metrics["flow_gt_coarse"] = float(l_fc.detach())
+            if self.flow_gt_fine_factor > 0 and "flow" in out:
+                l_ff = _gt_flow_loss(_to_time_t(out["flow"].float()), flow_gt)
+                total = total + self.w_flow_gt * self.flow_gt_fine_factor * l_ff
+                metrics["flow_gt_fine"] = float(l_ff.detach())
+            if self.flow_gt_pre_factor > 0 and "flow_pre" in out and out["flow_pre"] is not out["flow_tq"]:
+                l_fp = _gt_flow_loss(out["flow_pre"].float(), flow_gt)
+                total = total + self.w_flow_gt * self.flow_gt_pre_factor * l_fp
+                metrics["flow_gt_pre"] = float(l_fp.detach())
 
         # Explicit static HUD supervision: zero flow + ultra-sharp reconstruction on HUD mask
         if hud_mask is not None and hud_mask.sum() > 0:
@@ -196,17 +232,41 @@ class FrameFlowLoss(nn.Module):
             hm_q = F.interpolate(hm, size=flow_tq.shape[-2:], mode="area")
             hud_pix = (charbonnier(pred - gt_f) * hm).sum() / (hm.sum() * 3.0 + 1e-6)
             hud_flow = (flow_tq.abs() * hm_q).sum() / (hm_q.sum() * 4.0 + 1e-6)
-            l_hud = hud_pix + 0.05 * hud_flow
+            l_hud = hud_pix + self.hud_flow_weight * hud_flow
             total = total + self.w_hud * l_hud
             metrics["hud"] = float(l_hud.detach())
 
-        # Optional Standard -> Lite Knowledge Distillation
+        # Optional Standard -> Lite Knowledge Distillation (also supports a v1 teacher
+        # supervising a v2 student whose flow_tq lives at a finer resolution).
         if teacher_out is not None:
             t_flow = teacher_out["flow_tq"].detach().float()
             t_vis = teacher_out["vis_tq"].detach().float()
             t_ren = teacher_out["render"].detach().float()
-            l_kd_f = charbonnier(flow_tq - t_flow).mean() + 0.2 * charbonnier(vis_tq - t_vis).mean()
-            l_kd_r = charbonnier(pred - t_ren).mean()
+            if t_flow.shape[-2:] != flow_tq.shape[-2:]:
+                t_flow = F.interpolate(t_flow, size=flow_tq.shape[-2:], mode="bilinear", align_corners=False)
+            if t_vis.shape[-2:] != vis_tq.shape[-2:]:
+                t_vis = F.interpolate(t_vis, size=vis_tq.shape[-2:], mode="bilinear", align_corners=False)
+            f_map = charbonnier(flow_tq - t_flow)
+            v_map = 0.2 * charbonnier(vis_tq - t_vis)
+            r_map = charbonnier(pred - t_ren)
+            if self.kd_unlabeled_only and vis_gt is not None:
+                # Anchor only samples without flow GT (vis_gt all zero, e.g. movie clips) to the
+                # teacher so synthetic GT supervision cannot drift the movie-domain behavior.
+                unlabeled = (vis_gt.float().abs().sum(dim=(1, 2, 3)) <= 0).float()
+                if float(unlabeled.sum()) > 0:
+                    w4 = unlabeled.view(-1, 1, 1, 1)
+                    n_unlab = float(unlabeled.sum())
+                    f_den = n_unlab * flow_tq.shape[1] * flow_tq.shape[-2] * flow_tq.shape[-1]
+                    v_den = n_unlab * vis_tq.shape[1] * vis_tq.shape[-2] * vis_tq.shape[-1]
+                    r_den = n_unlab * pred.shape[1] * pred.shape[-2] * pred.shape[-1]
+                    l_kd_f = (f_map * w4).sum() / (f_den + 1e-6) + (v_map * w4).sum() / (v_den + 1e-6)
+                    l_kd_r = (r_map * w4).sum() / (r_den + 1e-6)
+                else:
+                    l_kd_f = pred.new_zeros(())
+                    l_kd_r = pred.new_zeros(())
+            else:
+                l_kd_f = f_map.mean() + v_map.mean()
+                l_kd_r = r_map.mean()
             total = total + self.w_kd_flow * l_kd_f + self.w_kd_render * l_kd_r
             metrics["kd_flow"] = float(l_kd_f.detach())
             metrics["kd_ren"] = float(l_kd_r.detach())

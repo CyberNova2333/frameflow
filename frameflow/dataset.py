@@ -470,9 +470,15 @@ class SyntheticGameDataset(Dataset):
 
 
 class SyntheticGameFileDataset(Dataset):
-    """Read triplets materialized by ``scripts/prepare_synthetic_game_data.py``."""
+    """Read triplets materialized by ``scripts/prepare_synthetic_game_data.py``.
 
-    def __init__(self, root: str | Path, split: str = "train") -> None:
+    When ``crop_size`` is set and the stored frames are larger, a random square crop is
+    applied consistently to A/GT/B and the flow/visibility/HUD ground-truth tensors. This
+    lets mixed training combine high-resolution synthetic triplets with square movie crops
+    without changing the synthetic pixel-motion scale.
+    """
+
+    def __init__(self, root: str | Path, split: str = "train", crop_size: int | None = None) -> None:
         self.dir = Path(root) / split
         meta_path = self.dir / "meta.jsonl"
         if not meta_path.is_file():
@@ -480,6 +486,7 @@ class SyntheticGameFileDataset(Dataset):
         self.records = [json.loads(line) for line in meta_path.read_text(encoding="utf-8").splitlines() if line.strip()]
         if not self.records:
             raise RuntimeError(f"No synthetic samples listed in {meta_path}")
+        self.crop_size = int(crop_size) if crop_size else None
 
     def __len__(self) -> int:
         return len(self.records)
@@ -501,4 +508,37 @@ class SyntheticGameFileDataset(Dataset):
             "meta": {"t": float(rec["t"]), "seed": int(rec["seed"]), "width": int(rec["width"]),
                      "height": int(rec["height"])},
         }
+        cs = self.crop_size
+        if cs is not None:
+            h, w = data["A"].shape[:2]
+            if h < cs or w < cs:
+                raise ValueError(f"Synthetic frame {w}x{h} is smaller than crop_size={cs}")
+            if h > cs or w > cs:
+                y0 = random.randint(0, h - cs)
+                x0 = random.randint(0, w - cs)
+                sy, sx = slice(y0, y0 + cs), slice(x0, x0 + cs)
+                data["A"] = np.ascontiguousarray(data["A"][sy, sx])
+                data["GT"] = np.ascontiguousarray(data["GT"][sy, sx])
+                data["B"] = np.ascontiguousarray(data["B"][sy, sx])
+                data["flow_gt"] = np.ascontiguousarray(data["flow_gt"][:, sy, sx])
+                data["vis_gt"] = np.ascontiguousarray(data["vis_gt"][:, sy, sx])
+                data["hud_mask"] = np.ascontiguousarray(data["hud_mask"][sy, sx])
         return _pack_synthetic_game(data)
+
+
+class OptionalFlowGTDataset(Dataset):
+    """Wrap non-synthetic datasets with zero-weight flow GT keys for mixed batches."""
+
+    def __init__(self, base: Dataset) -> None:
+        self.base = base
+
+    def __len__(self) -> int:
+        return len(self.base)
+
+    def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
+        item = dict(self.base[idx])
+        if "flow_gt" not in item:
+            _, h, w = item["A"].shape
+            item["flow_gt"] = torch.zeros((4, h, w), dtype=torch.float32)
+            item["vis_gt"] = torch.zeros((2, h, w), dtype=torch.float32)
+        return item

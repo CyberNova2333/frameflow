@@ -16,13 +16,13 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | [插帧配置预设](../frameflow/config.py) | 定义 std 与 lite 档位通道、搜索半径及采样模式并校验四通道对齐 | `ModelConfig / PRESETS / get_preset` | 模型实例化、训练脚本与导出器 |
-| [插帧网络本体](../frameflow/model.py) | 实现编码器、粗糙与精细光流头、时间调制与凸上采样，提供兼容别名 | `GameFINet / FrameFlowNet / FilmHead` | 训练主循环、权重导出器与评测脚本 |
+| [插帧网络本体](../frameflow/model.py) | 实现编码器、粗糙与精细光流头、时间调制、凸上采样及 v2 半分辨率细化，提供兼容别名 | `GameFINet / FrameFlowNet / FilmHead / HalfRefineNet` | 训练主循环、权重导出器与评测脚本 |
 | [插帧基础算子](../frameflow/ops.py) | 提供与着色器逐像素等价的亮度转换、代价体、反翘与上采样函数 | `bgr_to_luma / sad_volume / backward_warp` | 插帧网络前向传播与对齐参考 |
 | [超分配置与网络](../frameflow/sr_model.py) | 定义轻量残差主干与双线性基准加像素重排二倍超分结构 | `GameSRNet / ResPair / SrModelConfig` | 超分训练、超分导出与视觉评测 |
 | [插帧与超分导出](../frameflow/export.py) | 构造动态拓扑并写出小端十六位半精度权重与张量清单 | `build_graph_json / export_model / export_sr_model` | 训练收口保存、单元测试与权重发布 |
-| [训练损失与数据集](../frameflow/losses.py) | 组合拉普拉斯、人口统计结构与合成静态界面零光流约束 | `FrameFlowLoss / GameSRLoss / overlay_synthetic_hud` | 插帧与超分训练脚本 |
+| [训练损失与数据集](../frameflow/losses.py) | 组合拉普拉斯、人口统计结构、多尺度 GT 光流监督、静态界面零光流与跨分辨率 KD 锚定约束 | `FrameFlowLoss / GameSRLoss / overlay_synthetic_hud` | 插帧与超分训练脚本 |
 | [合成游戏场景渲染器](../frameflow/synth_game.py) | 零第三方素材程序化生成 2D/2.5D 游戏帧及精确光流/可见性/HUD 真值 | `ProceduralGameScene / render_synthetic_game_triplet / materialize_triplets` | 合成数据制备脚本、在线/离线合成数据集与评测脚本 |
-| [合成游戏数据集接口](../frameflow/dataset.py) | 在线生成与离线读取带 GT 光流/可见性掩码的游戏三元组 | `SyntheticGameDataset / SyntheticGameFileDataset` | `scripts/train.py`、合成评测脚本与单测 |
+| [合成游戏数据集接口](../frameflow/dataset.py) | 在线生成与离线读取带 GT 光流/可见性掩码的游戏三元组，并提供混合批次零掩码包装 | `SyntheticGameDataset / SyntheticGameFileDataset / OptionalFlowGTDataset` | `scripts/train.py`、合成评测脚本与单测 |
 
 相关验证：`tests/test_frameflow.py` 覆盖模型参数量、前向形状、梯度与导出读写；`tests/test_synth_game.py` 覆盖合成渲染契约、光流反向翘曲一致性、无损确定性、数据集与评测/训练接入。
 

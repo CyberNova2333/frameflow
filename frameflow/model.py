@@ -176,8 +176,9 @@ class RefineHead(nn.Module):
         bq: torch.Tensor,
         flow_tq: torch.Tensor,
         vis_tq: torch.Tensor,
+        flow_scale: float = 0.25,
     ) -> torch.Tensor:
-        flow_tq4 = flow_tq * 0.25
+        flow_tq4 = flow_tq * flow_scale
         rwa = backward_warp(aq, flow_tq4[:, 0:2], mode="bilinear")
         rwb = backward_warp(bq, flow_tq4[:, 2:4], mode="bilinear")
         bw_a, bw_b = blend_weights(vis_tq)
@@ -188,6 +189,38 @@ class RefineHead(nn.Module):
         q2 = self.q2(q1)
         q3 = self.q3(q2)
         return affine_out(self.q4(q3))
+
+
+class HalfRefineNet(nn.Module):
+    """Half-resolution flow/visibility refinement matching the exported graph ops."""
+
+    def __init__(self, cfg: ModelConfig) -> None:
+        super().__init__()
+        self.cfg = cfg
+        ch = cfg.half_ch
+        self.r1 = conv_prelu(14, ch, stride=1)
+        self.r2 = conv_prelu(ch, ch, stride=1)
+        self.r3 = conv_prelu(ch, ch, stride=1)
+        self.out = nn.Conv2d(ch, 7, kernel_size=3, stride=1, padding=1, bias=True)
+
+    def forward(
+        self,
+        ah: torch.Tensor,
+        bh: torch.Tensor,
+        flow: torch.Tensor,
+        vis: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        flow_s = flow * 0.5
+        wa = backward_warp(ah, flow_s[:, 0:2], mode="bilinear")
+        wb = backward_warp(bh, flow_s[:, 2:4], mode="bilinear")
+        bw_a, bw_b = blend_weights(vis)
+        blend = wa * bw_a + wb * bw_b
+        lg = luma_grad(blend)
+        x = torch.cat([wa, wb, vis, flow * 0.05, lg], dim=1)
+        d = self.out(self.r3(self.r2(self.r1(x))))
+        flow = flow + d[:, 0:4]
+        vis = vis + d[:, 4:7]
+        return flow, vis
 
 
 @dataclass
@@ -205,6 +238,8 @@ class PairState:
     gate: torch.Tensor
     sal: torch.Tensor
     state_out: torch.Tensor
+    ah: torch.Tensor | None = None
+    bh: torch.Tensor | None = None
 
 
 class FrameFlowNet(nn.Module):
@@ -219,6 +254,7 @@ class FrameFlowNet(nn.Module):
         self.up = ConvexUp(self.cfg)
         self.film = FilmHead(self.cfg)
         self.refine = RefineHead(self.cfg)
+        self.halfnet = HalfRefineNet(self.cfg) if self.cfg.half_refine else None
         self._init_weights()
 
     def _init_weights(self) -> None:
@@ -231,11 +267,18 @@ class FrameFlowNet(nn.Module):
         nn.init.zeros_(self.film.out.bias)
         nn.init.zeros_(self.refine.q4.weight)
         nn.init.zeros_(self.refine.q4.bias)
+        if self.halfnet is not None:
+            nn.init.zeros_(self.halfnet.out.weight)
+            nn.init.zeros_(self.halfnet.out.bias)
 
     def forward_pair(self, a: torch.Tensor, b: torch.Tensor, k: int | None = None) -> PairState:
         steps = self.cfg.k_default if k is None else k
         aq = F.interpolate(a, scale_factor=0.25, mode="bilinear", align_corners=False, antialias=True)
         bq = F.interpolate(b, scale_factor=0.25, mode="bilinear", align_corners=False, antialias=True)
+        ah = bh = None
+        if self.cfg.half_refine:
+            ah = F.interpolate(a, scale_factor=0.5, mode="bilinear", align_corners=False, antialias=True)
+            bh = F.interpolate(b, scale_factor=0.5, mode="bilinear", align_corners=False, antialias=True)
 
         f8a, f16a = self.enc(aq)
         f8b, f16b = self.enc(bq)
@@ -268,6 +311,8 @@ class FrameFlowNet(nn.Module):
             gate=gate,
             sal=sal,
             state_out=state_out,
+            ah=ah,
+            bh=bh,
         )
 
     def forward_mid(
@@ -302,11 +347,20 @@ class FrameFlowNet(nn.Module):
         up7 = self.up(pair.h, torch.cat([flow_t, vis_t], dim=1))
         flow_tq = up7[:, 0:4]
         vis_tq = up7[:, 4:7]
+        flow_pre = flow_tq
+
+        if self.cfg.half_refine:
+            flow_h = F.interpolate(flow_tq, scale_factor=2, mode="bilinear", align_corners=False)
+            vis_h = F.interpolate(vis_tq, scale_factor=2, mode="bilinear", align_corners=False)
+            flow_tq, vis_tq = self.halfnet(pair.ah, pair.bh, flow_h, vis_h)
+            refine_a, refine_b, refine_scale = pair.ah, pair.bh, 0.5
+        else:
+            refine_a, refine_b, refine_scale = pair.aq, pair.bq, 0.25
 
         if use_refine:
-            r_t = self.refine(pair.aq, pair.bq, flow_tq, vis_tq)
+            r_t = self.refine(refine_a, refine_b, flow_tq, vis_tq, flow_scale=refine_scale)
         else:
-            r_t = torch.zeros_like(pair.aq)
+            r_t = torch.zeros_like(refine_a)
 
         samp = self.cfg.render_sampling if sampling is None else sampling
         rendered = render_pix(pair.a, pair.b, flow_tq, vis_tq, r_t, sampling=samp, still_test=still_test)
@@ -314,6 +368,7 @@ class FrameFlowNet(nn.Module):
             "render": rendered,
             "flow_tq": flow_tq,
             "vis_tq": vis_tq,
+            "flow_pre": flow_pre,
             "R_t": r_t,
             "flow_t": flow_t,
             "vis_t": vis_t,

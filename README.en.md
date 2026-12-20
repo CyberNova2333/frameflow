@@ -48,6 +48,8 @@ All hidden channel counts are multiples of 4 to match WebGPU vectorization and W
 |---|---|---|---:|---:|---|
 | Interpolation (`interp`) | `std` | `GameFI-Std` | 775,811 | ~1.52 MB | Desktop iGPU/dGPU & flagship mobile WebGPU |
 | Interpolation (`interp`) | `lite` | `GameFI-Lite` | 222,179 | ~434 KB | Universal WebGL2, mid-tier mobile, PSP `1x/2x` |
+| Interpolation (`interp`, experimental) | `std_v2` | `GameFI-Std-V2` | 862,698 | ~1.65 MB | Wider search (±80px) + 1/2-res flow refinement, unreleased weights |
+| Interpolation (`interp`, experimental) | `lite_v2` | `GameFI-Lite-V2` | 257,562 | ~0.50 MB | Wider search (±64px) + 1/2-res refinement, default `K=1`, unreleased weights |
 | Super-Res (`sr`, 2×) | `sr_std` | `GameSR-Std` | 11,548 | ~22.6 KB | High-detail 2× anti-aliasing & edge crispening |
 | Super-Res (`sr`, 2×) | `sr_lite` | `GameSR-Lite` | 6,936 | ~13.5 KB | Ultra-lightweight 2× SR for WebGPU / WebGL2 |
 
@@ -109,6 +111,8 @@ make eval-synth-game    # PSNR (vs blend), HUD MAD and exact-flow EPE on synthet
 ```
 
 `scripts/train.py` accepts `--synthetic-game` / `--synthetic-game-data` and `--flow-gt-weight` for ground-truth flow supervision (`FrameFlowLoss(w_flow_gt=...)`).
+
+An experimental v2 recipe (weights unreleased): `make data-synth-game-v2` materializes 480×288 triplets and `make train-v2-std` transfers weights from a trained `GameFI-Std`, then fine-tunes only the half-resolution refinement head with movie-sample KD anchoring and synthetic GT-flow supervision. On the 480×288 synthetic validation split (2026-12-20): `GameFI-Std-V2` reaches 26.47 dB PSNR (legacy `GameFI-Std` 26.25 dB, linear blend 25.20 dB), exact-flow EPE 0.84 px (vs 0.95 px) and HUD MAD 1.13/255, while movie validation PSNR is 31.85 dB (vs 31.95 dB). `lite_v2` remains experimental with mixed results.
 
 ## License & Additional Terms
 

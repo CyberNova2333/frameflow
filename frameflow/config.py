@@ -25,12 +25,19 @@ class ModelConfig:
     film_hidden: int = 64  # Fixed at 64 for 1:1 compatibility with FlyHigh WebGPU runtime
     coarse_head_ch: int = 12
     render_sampling: str = "bicubic"
+    # Optional half-resolution flow/visibility refinement stage (v2 presets).
+    half_refine: bool = False
+    half_ch: int = 0
 
     def __post_init__(self) -> None:
         for field_name in ("c8", "c16", "cc", "cr", "cq", "side_ch"):
             val = getattr(self, field_name)
             if val % 4 != 0 or val <= 0:
                 raise ValueError(f"{field_name}={val} must be a positive multiple of 4")
+        if self.half_refine and (self.half_ch <= 0 or self.half_ch % 4 != 0):
+            raise ValueError(f"half_ch={self.half_ch} must be a positive multiple of 4 when half_refine=True")
+        if self.cost_radius < 1 or self.fine_cost_radius < 1:
+            raise ValueError("cost_radius and fine_cost_radius must be >= 1")
 
     @property
     def state_ch(self) -> int:
@@ -56,7 +63,7 @@ class ModelConfig:
 
     def to_meta_cfg(self) -> dict:
         d = asdict(self)
-        return {
+        out = {
             "c8": d["c8"],
             "c16": d["c16"],
             "cc": d["cc"],
@@ -67,6 +74,10 @@ class ModelConfig:
             "cost_radius": d["cost_radius"],
             "fine_cost_radius": d["fine_cost_radius"],
         }
+        if d["half_refine"]:
+            out["half_refine"] = True
+            out["half_ch"] = d["half_ch"]
+        return out
 
 
 PRESETS: dict[str, ModelConfig] = {
@@ -97,6 +108,37 @@ PRESETS: dict[str, ModelConfig] = {
         cost_radius=2,
         fine_cost_radius=1,
         render_sampling="bilinear",
+    ),
+    # v2 presets: wider coarse/fine search ranges and half-resolution flow refinement.
+    "std_v2": ModelConfig(
+        name="GameFI-Std-V2",
+        c8=36,
+        c16=72,
+        cc=96,
+        cr=48,
+        cq=24,
+        side_ch=4,
+        k_default=2,
+        cost_radius=5,
+        fine_cost_radius=2,
+        render_sampling="bicubic",
+        half_refine=True,
+        half_ch=32,
+    ),
+    "lite_v2": ModelConfig(
+        name="GameFI-Lite-V2",
+        c8=20,
+        c16=40,
+        cc=48,
+        cr=24,
+        cq=16,
+        side_ch=4,
+        k_default=1,
+        cost_radius=4,
+        fine_cost_radius=2,
+        render_sampling="bilinear",
+        half_refine=True,
+        half_ch=16,
     ),
 }
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -83,6 +84,21 @@ class TestSynthGame(unittest.TestCase):
                     mae = float((err * mask).sum() / mask.sum())
                     self.assertLess(mae, 0.035, f"warp mismatch side={side} t={t}")
 
+    def test_high_motion_oscillations_do_not_alias(self) -> None:
+        # At large motion_scale, camera shake / zoom / rotation and rig gait frequencies must
+        # stay below ~0.3 cycles per frame interval; otherwise A and B land near the same
+        # phase while GT sits at another, so GT is no longer an in-between frame.
+        for seed in (602404531, 1128847425, 591164239, 1352881855, 1501878410, 1900414352):
+            scene = ProceduralGameScene(
+                seed=seed, width=480, height=288, duration=1.0 / 30.0,
+                motion_scale=4.5, render_scale=1.0,
+            )
+            freqs = [scene.zoom_freq, scene.rot_freq, scene.shake_freq, *scene.rig_freqs]
+            self.assertTrue(freqs)
+            for f in freqs:
+                self.assertLessEqual(2.0 * math.pi * f * scene.duration,
+                                     2.0 * math.pi * 0.30 + 1e-6, f"aliasing freq {f}")
+
     def test_motion_scale_lowres_and_arbitrary_t(self) -> None:
         low = render_synthetic_game_triplet(seed=5, width=192, height=128, t=0.5,
                                             motion_scale=0.6, render_scale=1.0)
@@ -147,6 +163,12 @@ class TestSynthGame(unittest.TestCase):
             self.assertEqual(tuple(item["hud_mask"].shape), (1, 96, 160))
             self.assertAlmostEqual(float(item["t"]), 0.5, places=6)
             self.assertTrue(torch.isfinite(item["flow_gt"]).all())
+            cropped = SyntheticGameFileDataset(out, split="train", crop_size=64)
+            citem = cropped[0]
+            self.assertEqual(tuple(citem["A"].shape), (3, 64, 64))
+            self.assertEqual(tuple(citem["flow_gt"].shape), (4, 64, 64))
+            self.assertEqual(tuple(citem["vis_gt"].shape), (2, 64, 64))
+            self.assertEqual(tuple(citem["hud_mask"].shape), (1, 64, 64))
 
     def test_prepare_cli_triplets_and_clips(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -196,6 +218,31 @@ class TestSynthGame(unittest.TestCase):
         d2 = render_synthetic_game_triplet(seed=4, width=64, height=64, t=0.5,
                                            motion_scale=1.2, render_scale=1.0, hud=True)
         self.assertTrue(np.all(d2["flow_gt"][:, d2["hud_mask"] > 0.5] == 0.0))
+
+    def test_cross_resolution_kd_anchor(self) -> None:
+        torch.manual_seed(0)
+        a = torch.rand(2, 3, 64, 64)
+        b = torch.rand(2, 3, 64, 64)
+        gt = torch.rand(2, 3, 64, 64)
+        t = torch.tensor([0.5, 1.0 / 3.0])
+        with torch.no_grad():
+            out_s = FrameFlowNet("lite_v2").eval()(a, b, t)
+            out_t = FrameFlowNet("lite").eval()(a, b, t)
+        self.assertNotEqual(out_s["flow_tq"].shape[-1], out_t["flow_tq"].shape[-1])
+        vis = torch.zeros(2, 2, 64, 64)
+        vis[0] = 1.0  # sample 0 is synthetic (has flow GT), sample 1 mimics a movie crop
+        crit = FrameFlowLoss(w_flow_gt=0.1, kd_unlabeled_only=True)
+        loss, metrics = crit(
+            out_s, a, b, gt, t,
+            flow_gt=torch.zeros(2, 4, 64, 64), vis_gt=vis, teacher_out=out_t,
+        )
+        self.assertTrue(torch.isfinite(loss))
+        self.assertIn("kd_flow", metrics)
+        self.assertIn("kd_ren", metrics)
+        loss_all, _ = FrameFlowLoss(w_kd_flow=0.1, w_kd_render=0.3)(
+            out_s, a, b, gt, t, teacher_out=out_t,
+        )
+        self.assertTrue(torch.isfinite(loss_all))
 
 
 if __name__ == "__main__":
