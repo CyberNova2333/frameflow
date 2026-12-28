@@ -193,6 +193,15 @@ def main():
         }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (site / "CNAME").write_text(DOMAIN + "\n", encoding="ascii")
         (site / ".nojekyll").touch()
+        (site / "robots.txt").write_text(
+            "User-agent: ClaudeBot\nDisallow: /\n\n"
+            "User-agent: Claude-SearchBot\nDisallow: /\n\n"
+            "User-agent: Claude-User\nDisallow: /\n\n"
+            "User-agent: Claude-Web\nDisallow: /\n\n"
+            "User-agent: anthropic-ai\nDisallow: /\n\n"
+            "User-agent: *\nAllow: /\n",
+            encoding="ascii",
+        )
         site.rename(out)
     print("Built FrameFlow playground:", out)
 
