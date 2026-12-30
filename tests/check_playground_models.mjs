@@ -49,7 +49,11 @@ for (const [file, target] of Object.entries(redirects)) {
   assert.equal(html.match(/<link rel="canonical" href="([^"]+)">/)?.[1], target);
   assert.equal(html.match(/<a id="destination" href="([^"]+)">/)?.[1], target);
   assert.equal(html.match(/<noscript><meta http-equiv="refresh" content="0; url=([^"]+)"><\/noscript>/)?.[1], target);
-  assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/i, 'redirects must be self-contained');
+  assert.ok(fs.statSync(path.join(site, 'anti-claude.js')).isFile(), 'anti-claude.js must be packaged alongside redirects');
+  const extScripts = [...html.matchAll(/<script\b[^>]*\bsrc\s*=[^>]*><\/script>/gi)];
+  assert.equal(extScripts.length, 1, 'redirects must only load the first-party anti-claude guard');
+  assert.equal(extScripts[0][0], '<script src="/anti-claude.js" data-anti-claude="1"></script>');
+  assert.doesNotMatch(html.replace(extScripts[0][0], ''), /<script\b[^>]*\bsrc\s*=/i, 'redirects must not load any other external script');
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.equal(scripts.length, 1);
   for (const [search, hash] of [

@@ -133,6 +133,7 @@ def write_doc_redirects(site):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<script src="/anti-claude.js" data-anti-claude="1"></script>
 <title>{escape(title)}</title>
 <link rel="canonical" href="{escape(target, quote=True)}">
 <noscript><meta http-equiv="refresh" content="0; url={escape(target, quote=True)}"></noscript>
@@ -177,7 +178,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix=".frameflow-site-", dir=out.parent) as tmp:
         site = Path(tmp) / "site"
         site.mkdir()
-        for name in ("index.html", "style.css", "app.js", "favicon.svg"):
+        for name in ("index.html", "style.css", "app.js", "favicon.svg", "anti-claude.js"):
             copy_regular(ROOT / "playground" / name, site / name)
         for name in RUNTIME:
             copy_regular(ROOT / "runtime" / name, site / "runtime" / name)
